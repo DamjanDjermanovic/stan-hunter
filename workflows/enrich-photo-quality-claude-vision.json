@@ -189,13 +189,8 @@
       "description": "Cover photo → condition + furnishing 1–5 → kvalitet; max 15 per run"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "llm",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "maxTokens 4000",
-    "description": "Updated nodes: RatePhoto"
-  }
+  ]
 }

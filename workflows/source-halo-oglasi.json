@@ -401,13 +401,8 @@
     "builderVariant": "mcp"
   },
   "nodeGroups": [],
-  "sourceWorkflowId": null,
   "tags": [
     "source",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Halo oglasi sub-workflow v1 (HTML scraping)",
-    "description": "Created with 7 nodes: Execute Workflow Trigger, FetchHalo, ExtractHaloCards, SplitHaloCards, ExtractHaloFields and 2 more"
-  }
+  ]
 }

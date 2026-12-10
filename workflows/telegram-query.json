@@ -464,14 +464,9 @@
       "description": "Fixed order from the score; Claude writes the reason; every number comes from the database"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "intake",
     "llm",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Favoriti: red ⭐ N ispod /top, 💛 za sačuvane",
-    "description": "Stan Kupac ODLUKA 2026-11-27 11:30: BuildQuery selects favorit (id in listings_favorites); FormatReply adds a second button row ⭐ N (fav:) or 💛 N (unf:) and a 💛 favorit marker."
-  }
+  ]
 }

@@ -316,13 +316,8 @@
       "description": "JSON schema → type checks; output = id + fields"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "llm",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "maxTokens 4000",
-    "description": "Updated nodes: ExtractWithClaude"
-  }
+  ]
 }

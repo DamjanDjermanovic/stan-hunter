@@ -149,13 +149,8 @@
     "builderVariant": "mcp"
   },
   "nodeGroups": [],
-  "sourceWorkflowId": null,
   "tags": [
     "error-handling",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Health: check halo_last_mail instead of Gmail API",
-    "description": "Halo source moved to IMAP. Health now reads halo_last_mail (written by the source on every Halo mail) from stan_hunter_kv; alarm if missing or older than 30 h (mails arrive ~09:00, check is 09:05)."
-  }
+  ]
 }

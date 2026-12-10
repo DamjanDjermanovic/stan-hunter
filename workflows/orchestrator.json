@@ -286,7 +286,7 @@
           "name": "Telegram - Stan Hunter"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueErrorOutput"
     },
     {
       "id": "60fef53e-ef3e-4547-a71b-4ead42638560",
@@ -785,6 +785,59 @@
         }
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5f0f6a52-9c1e-4d0b-8a63-2b7c1d9e4f10",
+      "name": "SendFlatAsText",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3184,
+        336
+      ],
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        },
+        "chatId": "123456789",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    },
+                    "text": "⭐ Sačuvaj"
+                  },
+                  {
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    },
+                    "text": "🗑 Obriši"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyMarkup": "inlineKeyboard",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const ocena = ($json.ocena ?? null) !== null ? `\\n⭐ <b>${$json.ocena}</b>/100` : ''; const troskovi = [$json.provizija ? `Provizija: ${esc($json.provizija)}` : null, ($json.rezije_eur ?? null) !== null ? `Režije ~${$json.rezije_eur} €` : null, $json.min_period_meseci ? `Min. ${$json.min_period_meseci} mes.` : null].filter(Boolean).join(' · '); const slike = ($json.kvalitet ?? null) !== null ? `\\n📸 Slike: ${$json.kvalitet}/5${$json.kvalitet_opis ? ' – ' + esc($json.kvalitet_opis) : ''}` : ''; const oglasivac = $json.oglasivac ? `\\n🏢 ${esc($json.oglasivac)}${$json.bez_provizije === 'da' ? ' · bez provizije' : ''}` : ''; return `🏠 <b>${$json.cena} €</b> · ${$json.m2} m² · ${$json.sobe ?? '?'} soba${ocena}\\n📍 ${esc($json.naselje)}, ${esc($json.opstina)}${($json.lok ?? null) !== null ? ` (lokacija ${$json.lok}/5)` : ''}\\n🛋 Namešten: ${$json.namesten}${slike}\\n🐾 Ljubimci: ${$json.kucni_ljubimci ?? 'nepoznato'} · 💶 Depozit: ${$json.depozit_eur ?? '?'} €${oglasivac}` + (troskovi ? `\\n💼 ${troskovi}` : '') + ($json.sumnjiv_oglas === true ? `\\n⚠️ Sumnjivo: ${esc($json.sumnjiv_razlog || 'proveri oglas')}` : '') + `\\n🌐 ${$json.izvor}\\n🔗 <a href=\"${$json.url}\">Otvori oglas</a>`; })() }}"
+      },
+      "notes": "Fallback for SendFlatsToTelegram: a listing without a cover photo, or with a photo Telegram cannot fetch, is still announced, as text. Before 10.12.2026 such a listing was stored but never sent.",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "webhookId": "161675c5-fe02-43e2-b298-e49719f8a792",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      }
     }
   ],
   "connections": {
@@ -1141,6 +1194,18 @@
           }
         ]
       ]
+    },
+    "SendFlatsToTelegram": {
+      "main": [
+        [],
+        [
+          {
+            "node": "SendFlatAsText",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1209,7 +1274,8 @@
         "7a3a79ad-e68b-4c95-bbd3-51552cdf8d0d",
         "b49d07da-f27e-496f-b588-033a157b5024",
         "7d6c3f87-56e6-4dfc-820e-374ee44d2ff8",
-        "d18dd9b3-aadc-411f-9e9c-5189641012f9"
+        "d18dd9b3-aadc-411f-9e9c-5189641012f9",
+        "5f0f6a52-9c1e-4d0b-8a63-2b7c1d9e4f10"
       ],
       "description": "Filter; same fingerprint as a flat already sent → Claude vision compares photos: same flat = one-line note, else full message"
     },
@@ -1223,13 +1289,8 @@
       "description": "Error or 0 listings twice in a row → Telegram; reminder every ~6 h; message on recovery"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "orchestrator",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Dugmad ⭐ Sačuvaj + 🗑 Obriši na poruci o oglasu",
-    "description": "Stan Kupac ODLUKA 2026-11-27 11:30: SendFlatsToTelegram gets ⭐ Sačuvaj (fav:<id>) next to 🗑 Obriši (del:<id>); x: when the id is not safe."
-  }
+  ]
 }

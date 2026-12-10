@@ -517,13 +517,8 @@
       "description": "New row with the same id (the view takes the newest); wait until DONE; score after"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "llm",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Prompt: no photo rating from a strip; short commission",
-    "description": "First real test 5.12. 15:06 (exec 15648/15649, two screenshots as an album, both merged): Claude rated the photos 4/4 from a thin strip of a photo at the top of the screen, and wrote the commission as a sentence with '(tekst presečen)'. Photo rating only from at least one large interior photo; commission short."
-  }
+  ]
 }

@@ -4,7 +4,7 @@ services:
     container_name: n8n
     restart: unless-stopped
     ports:
-      - "5678:5678"                          # editor + MCP server, localhost only
+      - "127.0.0.1:5678:5678"                # editor + MCP server, reachable from this machine only
     environment:
       - TZ=${TZ}
       - GENERIC_TIMEZONE=${TZ}

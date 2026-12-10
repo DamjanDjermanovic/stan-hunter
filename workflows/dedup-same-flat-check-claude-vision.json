@@ -380,13 +380,8 @@
     "builderVariant": "mcp"
   },
   "nodeGroups": [],
-  "sourceWorkflowId": null,
   "tags": [
     "llm",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Initial: Claude vision same-flat check",
-    "description": "Created with 11 nodes: Execute Workflow Trigger, PrepareCompare, Manual Test, SamplePairs, CanCompare and 6 more"
-  }
+  ]
 }
