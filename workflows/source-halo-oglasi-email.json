@@ -1,41 +1,10 @@
 {
   "id": "DgT2udY7EgfZnneo",
   "name": "Source - Halo oglasi (email)",
-  "description": "Halo saved-search emails (one per municipality) → Claude reads the titles + rates photos → BigQuery → score → same-flat check → Telegram.",
+  "description": "Halo saved-search emails via IMAP (app password, since 5.12.) → Claude reads the titles + rates photos → BigQuery → score → same-flat check → Telegram. Writes halo_last_mail for Halo health.",
   "active": true,
   "isArchived": false,
   "nodes": [
-    {
-      "id": "86709bc4-ba05-454e-a029-5b25033cb05c",
-      "name": "OnHaloMail",
-      "type": "n8n-nodes-base.gmailTrigger",
-      "typeVersion": 1.3,
-      "position": [
-        0,
-        0
-      ],
-      "parameters": {
-        "pollTimes": {
-          "item": [
-            {
-              "mode": "everyHour",
-              "minute": 7
-            }
-          ]
-        },
-        "simple": false,
-        "filters": {
-          "sender": "no-reply@halooglasi.com",
-          "readStatus": "both"
-        },
-        "options": {}
-      },
-      "credentials": {
-        "gmailOAuth2": {
-          "name": "Gmail account"
-        }
-      }
-    },
     {
       "id": "a919ec98-c222-419d-ba15-b156cf14636e",
       "name": "Manual Test",
@@ -100,7 +69,7 @@
         320
       ],
       "parameters": {
-        "jsCode": "// The email shows only the first 5 new listings; the rest are only ids in the \"see all\" link (search_ids).\n// One message with a button per municipality search, counting only ids that did not come through any email of this run.\n// The old combined search (all municipalities, no \"Opština\" in its name) is skipped: its listings come through the municipality\n// searches (20.11.: \"5 od 9\" from the combined search, all 9 had already arrived).\n// The link goes into an inline button, not HTML text: Telegram does not parse button URLs, so & in the query string is fine.\nconst shown = new Set();\nfor (const mail of $input.all()) {\n  for (const m of String(mail.json.html || '').matchAll(/halooglasi\\.com\\/nekretnine\\/izdavanje-stanova\\/[^\"?\\s]+\\/(\\d+)/g)) shown.add(m[1]);\n}\nconst out = [];\nfor (const mail of $input.all()) {\n  const html = String(mail.json.html || '');\n  const opstina = ((String(mail.json.subject || '') + ' ' + html).match(/Op[sš]tina ([A-Za-zČĆŠĐŽčćšđž]+(?: [A-Za-zČĆŠĐŽčćšđž]+)?)/) || [])[1];\n  if (!opstina) continue;\n  // \"Pogledajte sve\" link: /izdavanje-stanova?… (combined search) or /izdavanje-stanova/beograd-zvezdara?… (municipality search).\n  const all = (html.match(/href=\"(https:\\/\\/www\\.halooglasi\\.com\\/nekretnine\\/izdavanje-stanova[^\"]*[?&]search_ids=[^\"]+)\"/) || [])[1];\n  if (!all) continue;\n  const link = all.replace(/&amp;/g, '&').replace(/&utm_[^&]*/g, '');\n  const total = Number((html.match(/pojavilo se <strong>(\\d+)<\\/strong>/) || [])[1] || 0);\n  const ids = ((link.match(/[?&]search_ids=([\\d,]+)/) || [])[1] || '').split(',').filter(Boolean);\n  const missing = ids.length ? ids.filter(id => !shown.has(id)).length : Math.max(0, total - (html.match(/<td rowspan=\"3\"/g) || []).length);\n  if (missing > 0) out.push({ json: { text: `📬 Halo, opština ${opstina}: ${missing} od ${ids.length || total} novih oglasa nije u mejlu (mejl prikazuje samo 5). Otvori ih dugmetom ispod.`, link } });\n}\nreturn out;",
+        "jsCode": "// The email shows only the first 5 new listings; the rest are only ids in the \"see all\" link (search_ids).\n// One message with a button per municipality search, counting only ids that did not come through any email of this run.\n// The old combined search (all municipalities, no \"Opština\" in its name) is skipped: its listings come through the municipality\n// searches (20.11.: \"5 od 9\" from the combined search, all 9 had already arrived).\n// The link goes into an inline button, not HTML text: Telegram does not parse button URLs, so & in the query string is fine.\n// Quiet backfill (old mails): nothing is sent.\nif ($input.all().some(m => m.json.quiet === true)) return [];\nconst shown = new Set();\nfor (const mail of $input.all()) {\n  for (const m of String(mail.json.html || '').matchAll(/halooglasi\\.com\\/nekretnine\\/izdavanje-stanova\\/[^\"?\\s]+\\/(\\d+)/g)) shown.add(m[1]);\n}\nconst out = [];\nfor (const mail of $input.all()) {\n  const html = String(mail.json.html || '');\n  const opstina = ((String(mail.json.subject || '') + ' ' + html).match(/Op[sš]tina ([A-Za-zČĆŠĐŽčćšđž]+(?: [A-Za-zČĆŠĐŽčćšđž]+)?)/) || [])[1];\n  if (!opstina) continue;\n  // \"Pogledajte sve\" link: /izdavanje-stanova?… (combined search) or /izdavanje-stanova/beograd-zvezdara?… (municipality search).\n  const all = (html.match(/href=\"(https:\\/\\/www\\.halooglasi\\.com\\/nekretnine\\/izdavanje-stanova[^\"]*[?&]search_ids=[^\"]+)\"/) || [])[1];\n  if (!all) continue;\n  const link = all.replace(/&amp;/g, '&').replace(/&utm_[^&]*/g, '');\n  const total = Number((html.match(/pojavilo se <strong>(\\d+)<\\/strong>/) || [])[1] || 0);\n  const ids = ((link.match(/[?&]search_ids=([\\d,]+)/) || [])[1] || '').split(',').filter(Boolean);\n  const missing = ids.length ? ids.filter(id => !shown.has(id)).length : Math.max(0, total - (html.match(/<td rowspan=\"3\"/g) || []).length);\n  if (missing > 0) out.push({ json: { text: `📬 Halo, opština ${opstina}: ${missing} od ${ids.length || total} novih oglasa nije u mejlu (mejl prikazuje samo 5). Otvori ih dugmetom ispod.`, link } });\n}\nreturn out;",
         "language": "javaScript",
         "mode": "runOnceForAllItems"
       }
@@ -143,7 +112,7 @@
       },
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
       "onError": "continueRegularOutput",
@@ -272,6 +241,16 @@
                 "type": "boolean"
               },
               "rightValue": ""
+            },
+            {
+              "id": "p2",
+              "leftValue": "={{ $('ImapToMail').first().json.quiet === true }}",
+              "operator": {
+                "operation": "false",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
             }
           ],
           "options": {
@@ -302,11 +281,34 @@
         "chatId": "123456789",
         "file": "={{ $json.slika }}",
         "operation": "sendPhoto",
-        "resource": "message"
+        "resource": "message",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⭐ Sačuvaj",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    }
+                  },
+                  {
+                    "text": "🗑 Obriši",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
       "onError": "continueRegularOutput",
@@ -691,11 +693,162 @@
       },
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
       "onError": "continueRegularOutput",
       "webhookId": "2b4d26f1-a224-4748-84b1-b746570d2ebc"
+    },
+    {
+      "id": "e4efdf71-071c-4ab1-bf54-d8afbf260319",
+      "name": "OnHaloMail",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "downloadAttachments": false,
+        "format": "simple",
+        "mailbox": "INBOX",
+        "options": {
+          "customEmailConfig": "[[\"FROM\", \"no-reply@halooglasi.com\"], [\"SINCE\", \"10-Dec-2026\"]]",
+          "trackLastMessageId": true,
+          "forceReconnect": 30
+        },
+        "postProcessAction": "nothing"
+      },
+      "notes": "IMAP + Gmail app password (since 5.12.2026). Gmail OAuth app was in Testing → token expired every 7 days. Only Halo mails, nothing is marked as read; trackLastMessageId = each mail once. forceReconnect 30 min (10.12.): after laptop sleep or a DNS drop the IMAP connection died silently and nothing arrived for 5 days. SINCE only limits the first fetch.",
+      "credentials": {
+        "imap": {
+          "name": "Gmail IMAP"
+        }
+      }
+    },
+    {
+      "id": "c046bc17-1d19-4faf-8c7b-78bda45c0294",
+      "name": "ImapToMail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// IMAP trigger (format simple) gives textHtml; the Gmail node (Manual Test path) gives html.\n// ParseHaloMail and HaloRemainder read json.html and json.subject, so both shapes are mapped to that here.\n// quiet: true comes only from FromBackfill (old mails): BigQuery load + score, no Telegram.\nreturn $input.all().map(i => ({ json: {\n  html: String(i.json.textHtml || i.json.html || ''),\n  subject: String(i.json.subject || ''),\n  date: i.json.date || null,\n  quiet: i.json.quiet === true\n} }));",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "3b28c60c-dcd1-4e80-90f2-67d9ab1bca1e",
+      "name": "MarkHaloMailSeen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        -224
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "name",
+              "id": "name",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "value",
+              "id": "value",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "name": "halo_last_mail",
+            "value": "={{ $now.toISO() }}"
+          }
+        },
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SpQhEI3UDwSVrhGw"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "name",
+              "keyValue": "halo_last_mail"
+            }
+          ]
+        },
+        "matchType": "allConditions",
+        "operation": "upsert",
+        "options": {},
+        "resource": "row"
+      },
+      "notes": "Last time a Halo mail reached n8n → Halo health alarms if older than 30 h.",
+      "onError": "continueRegularOutput",
+      "executeOnce": true
+    },
+    {
+      "id": "7fb6205d-b916-41ff-985d-729928f06ab6",
+      "name": "FromBackfill",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        -224
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "notes": "One-off backfill of old Halo mails (quiet: true → BigQuery only, no Telegram)."
+    },
+    {
+      "id": "d80ce029-9dde-42f4-9b2d-212d1d448054",
+      "name": "IsLiveMail",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        -224
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "lm1",
+              "leftValue": "={{ $json.quiet }}",
+              "operator": {
+                "operation": "false",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -704,38 +857,6 @@
         [
           {
             "node": "GetLatestHaloMail",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "OnHaloMail": {
-      "main": [
-        [
-          {
-            "node": "ParseHaloMail",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "HaloRemainder",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "GetLatestHaloMail": {
-      "main": [
-        [
-          {
-            "node": "ParseHaloMail",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "HaloRemainder",
             "type": "main",
             "index": 0
           }
@@ -975,6 +1096,71 @@
           }
         ]
       ]
+    },
+    "OnHaloMail": {
+      "main": [
+        [
+          {
+            "node": "ImapToMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetLatestHaloMail": {
+      "main": [
+        [
+          {
+            "node": "ImapToMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ImapToMail": {
+      "main": [
+        [
+          {
+            "node": "ParseHaloMail",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HaloRemainder",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IsLiveMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FromBackfill": {
+      "main": [
+        [
+          {
+            "node": "ImapToMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsLiveMail": {
+      "main": [
+        [
+          {
+            "node": "MarkHaloMailSeen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1035,7 +1221,7 @@
     "stan-hunter"
   ],
   "versionMetadata": {
-    "name": "HaloRemainder: see-all link of municipality searches",
-    "description": "Municipality emails link to /izdavanje-stanova/beograd-<opstina>?…&search_ids=…, not /izdavanje-stanova?…; the old pattern only matched the combined search, so a municipality email with more than 5 new listings never got the remainder message."
+    "name": "Quiet backfill entry (sub-workflow, no Telegram)",
+    "description": "FromBackfill (Execute Workflow Trigger) lets a one-off workflow feed old Halo mails with quiet: true. Quiet = BigQuery load + score only: no '5 of N' message, FilterHalo lets nothing through, halo_last_mail is not touched."
   }
 }

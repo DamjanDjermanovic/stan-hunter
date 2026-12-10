@@ -1,27 +1,29 @@
 # Stan Hunter
 
-An n8n automation that watches the Belgrade rental market for me. It pulls new apartment listings from four sites every 30 minutes, stores everything in BigQuery, uses Claude to read what no site structures (the free-text description and the photos), scores every listing 0–100, and talks to me through a Telegram bot: new listings arrive as messages, and I can ask the bot questions like *"best two-bedroom flats in Vračar under 500 €"*.
+An n8n automation that watches the Belgrade rental market for me. It pulls new apartment listings from listing sites every 30 minutes and from saved-search and Facebook group emails, stores everything in BigQuery, uses Claude to read what no site structures (the free-text description and the photos), scores every listing 0–100, and talks to me through a Telegram bot: new listings arrive as messages, and I can ask the bot questions like *"best two-bedroom flats in Vračar under 500 €"*.
 
 Self-hosted on a laptop with Docker. User-facing text (Telegram messages, LLM output) is in Serbian because the market and the listings are Serbian; code, docs and workflow notes are in English.
 
 ## What it does
 
-- **Ingest:** 4zida, CityExpert and Nekretnine.rs every 30 min from 08:00 to 23:30 (after the night pause the sources page back until they reach a listing they already know); Halo Oglasi through its saved-search emails (the site sits behind a Cloudflare bot challenge, which I don't bypass). An email shows only the first 5 new listings, so there is one saved search per municipality: each daily email stays under 5, and Claude reads municipality, size and rooms from the listing title; Facebook group posts that I forward to the bot as text or as a **screenshot**.
+- **Ingest:** 4zida and CityExpert every 30 min from 08:00 to 23:30 (after the night pause the sources page back until they reach a listing they already know). Halo Oglasi through its saved-search emails, read over IMAP (the site sits behind a Cloudflare bot challenge, which I don't bypass). An email shows only the first 5 new listings, so there is one saved search per municipality: each daily email stays under 5, and Claude reads municipality, size and rooms from the listing title. The biggest Facebook rental group through its notification emails (full post text and photos; posts with too little information come back as a reminder with the link), plus posts I forward to the bot as text or as a **screenshot**. Nekretnine.rs is paused: since late November its bot protection (DataDome) answers every request with a captcha.
+- **Fill the gaps from a screenshot:** replying to a bot message with a screenshot of the listing (e.g. Halo on the phone) lets Claude vision read size, rooms, heating, deposit and the photos; the listing gets a new row with the same id and its score is recomputed.
 - **Deduplicate:** a listing is new only if its id is not in BigQuery yet. The same flat posted on several sites is found in two steps: a cheap fingerprint (price + m² + rooms + municipality) finds candidates, and Claude vision compares the photos to confirm. A confirmed duplicate becomes a one-line note with both links; a Facebook screenshot of a flat that is already in the database gets "already have it" with its score instead of a second row.
 - **Enrich with an LLM:** for new 4zida listings the pipeline fetches the listing page and Claude extracts the hidden costs from the description: agency fee, utilities, minimum lease, deposit, plus a scam flag.
 - **Rate the photos:** Claude vision looks at the cover photo of every new listing and rates condition and furnishing 1–5, so a cheap flat with bare walls and old radiators sinks in the ranking.
 - **Score every listing:** a BigQuery view computes a deterministic 0–100 score; every new-listing message shows it (`⭐ 71/100`, `📸 3/5 – renovated, furnished`).
 - **Ask in natural language:** `/top` and `/pitaj` turn a question into validated query parameters, BigQuery ranks listings with the same score, and Claude writes a one-line reason for each pick.
-- **Maintain itself:** a nightly cleanup removes listings that no longer exist; a ❌ button under every answer removes one immediately; alerts go to Telegram when anything breaks.
+- **Maintain itself:** a nightly cleanup moves listings that no longer exist to `listings_inactive` (nothing is deleted); a ❌ button under every answer hides one immediately; alerts go to Telegram when anything breaks, and a daily check alarms when the Halo emails stop arriving.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
   subgraph Inputs
-    S[4zida · CityExpert · Nekretnine.rs]
-    H[Halo Oglasi saved-search email]
-    F[FB post: text or screenshot sent to the bot]
+    S[4zida · CityExpert]
+    H[Halo Oglasi saved-search email, IMAP]
+    G[FB group notification email, IMAP]
+    F[FB post or listing screenshot sent to the bot]
   end
   S --> O[Orchestrator<br/>every 30 min, 08:00–23:30]
   O --> N{id already<br/>in BigQuery?}
@@ -33,6 +35,7 @@ flowchart TB
   D -- no --> T[Telegram: new listing with ⭐ score]
   D -- yes --> V[Claude vision: same flat?<br/>photos compared] --> T
   H --> HW[Halo email source<br/>Claude reads the titles] --> BQ
+  G --> GW[FB group email source] --> FB
   F --> I[Telegram intake<br/>polling every 2 min] --> FB[FB post to listing<br/>Claude text / vision] --> BQ
   I --> Q[Telegram query<br/>Claude → params → scored view → Claude reasons]
   Q <--> BQ
@@ -46,16 +49,19 @@ All workflows are in [`workflows/`](workflows):
 | `orchestrator` | every 30 min, 08:00–23:30 | Runs the sources, keeps new ids, calls both Enrich steps, loads BigQuery and verifies the load job, reads scores from the view, sends Telegram messages, checks source health |
 | `source-4zida` | sub-workflow | Undocumented JSON API found with DevTools |
 | `source-cityexpert` | sub-workflow | JSON API found in the Angular transfer state (`ng-state`) |
-| `source-nekretnine-rs` | sub-workflow | Next.js `__NEXT_DATA__` from the server-rendered HTML |
-| `source-halo-oglasi-email` | Gmail, hourly | Parses the saved-search email (the site itself is behind Cloudflare) |
+| `source-nekretnine-rs` | paused | Next.js `__NEXT_DATA__` from the server-rendered HTML; not called since DataDome started answering with a captcha |
+| `source-halo-oglasi-email` | IMAP | Parses the saved-search email (the site itself is behind Cloudflare); records when the last email arrived |
+| `source-fb-grupa-email` | IMAP | FB group notification email → post text, clean permalink, photos → `fb-post-to-listing`; Marketplace posts and other groups skipped |
+| `halo-health-gmail-halo-mejlovi` | daily 09:05 | Alarm if no Halo email reached n8n in 30 h |
 | `source-halo-oglasi` | disabled | HTML scraping version, kept for reference; blocked by Cloudflare |
 | `enrich-listing-description-claude` | sub-workflow | Listing page → description → Claude JSON → validated fields |
 | `enrich-photo-quality-claude-vision` | sub-workflow | Cover photo URL → Claude vision → condition and furnishing 1–5 + a short description |
 | `dedup-same-flat-check-claude-vision` | sub-workflow | Two listings with the same fingerprint (or an FB screenshot and a listing) → Claude compares the photos → same / different / unknown |
-| `telegram-intake-polling` | every 2 min | `getUpdates` polling, commands, screenshots, ❌ buttons |
+| `telegram-intake-polling` | every 2 min | `getUpdates` polling, commands, screenshots, ⭐ / ❌ buttons |
+| `enrich-listing-from-screenshot-claude-vision` | sub-workflow | Screenshot sent as a reply to a listing message → Claude vision → merged with the latest row → new row with the same id → reply with what changed and the new score |
 | `fb-post-to-listing` | sub-workflow | Claude turns an FB post (text or screenshot) into a listing |
 | `telegram-query` | sub-workflow | Natural-language question → parameters → BigQuery → reasons |
-| `cleanup-inactive-listings` | nightly 00:12 | Removes listings that are gone, with a backup and a safety stop |
+| `cleanup-inactive-listings` | nightly 00:12 | Moves listings that are gone to `listings_inactive`, with a safety stop |
 | `error-alerts-telegram` | Error Trigger | Shared error workflow: redacted, throttled Telegram alerts |
 | `bigquery-ddl-utility` | manual | Schema changes and one-off maintenance queries |
 
@@ -80,9 +86,10 @@ The rule I ended up with: **deterministic code wherever the answer must be exact
 - The Telegram poller **classifies API errors**: 5xx, 429 and network errors are skipped until the next poll; anything else (e.g. a revoked token) fails the run and alerts.
 - **Idempotent ingest:** "new" means "not in BigQuery yet", so a failed load is simply retried on the next run instead of being lost.
 - **Load jobs are verified.** The Orchestrator polls the BigQuery load job until it is `DONE` and fails the run on `errorResult`; timestamps are validated before the load, because one bad row rejects the whole job.
+- **Monitor the input, not only the errors.** A trigger that stops receiving email doesn't fail, it just goes quiet. `halo-health` checks every morning when the last Halo email arrived and alarms after 30 h; the IMAP triggers reconnect every 30 minutes, because a connection that died while the laptop slept never came back by itself.
 - **Catch-up after downtime:** the laptop pauses the pipeline at night (and sometimes sleeps); sources page back (max 5 pages, 1 s apart) until they hit a known id, so nothing published overnight is skipped.
-- **Safe deletes:** BigQuery sandbox has no DML, so deletes are `CREATE OR REPLACE TABLE … WHERE id NOT IN (…)`, always after a backup, and the nightly job refuses to delete if more than half of the checked listings look dead (that usually means the site changed, not the market). A source whose search returns a full page is never used as proof that a listing is gone.
-- **Bot protection is respected.** One request per source per run, no proxy rotation or captcha solving. Where a site blocks bots, the project uses an official channel instead (saved-search email) or ages listings out.
+- **Safe cleanup:** BigQuery sandbox has no DML, so dead listings are moved to `listings_inactive` with table rebuilds (`CREATE OR REPLACE TABLE …`) instead of being deleted, and the nightly job stops if more than half of the checked listings look dead (that usually means the site changed, not the market). A source whose search returns a full page is never used as proof that a listing is gone.
+- **Bot protection is respected.** One request per source per run, no proxy rotation or captcha solving. Where a site blocks bots, the project uses an official channel instead (saved-search or group notification email) or pauses the source (Nekretnine.rs).
 
 ## Data model
 
@@ -104,13 +111,13 @@ The `listings_scored` view adds `lok` (location tier 1–5), `cena_po_m2` and `o
 
 ## Stack
 
-n8n 2.47 (self-hosted, Docker Compose, external task runners for Code nodes) · BigQuery sandbox (batch load jobs through the REST API) · Claude (Haiku, text and vision) through the n8n Anthropic node · Telegram Bot API (long polling) · Gmail API · JavaScript in Code nodes.
+n8n 2.47 (self-hosted, Docker Compose, external task runners for Code nodes) · BigQuery sandbox (batch load jobs through the REST API) · Claude (Haiku, text and vision) through the n8n Anthropic node · Telegram Bot API (long polling) · Gmail over IMAP (app password) · JavaScript in Code nodes.
 
 ## Run it yourself
 
 1. `cp .env.example .env` and fill in the two secrets, then `docker compose up -d` and open `http://localhost:5678`.
 2. Create a GCP project with a BigQuery dataset `stan_hunter` (EU) and a service account with *BigQuery Data Editor* + *Job User*; run [`sql/schema.sql`](sql/schema.sql).
-3. In n8n create credentials: Google Service Account (scope `https://www.googleapis.com/auth/bigquery`), Anthropic, Telegram, Gmail OAuth2.
+3. In n8n create credentials: Google Service Account (scope `https://www.googleapis.com/auth/bigquery`), Anthropic, Telegram, IMAP (Gmail with an app password).
 4. Create a data table `stan_hunter_kv` with rows `telegram_bot_token` and `telegram_offset` (the poller needs the token in the URL path, which an n8n expression can't read from a credential).
 5. Import the files from `workflows/`, map the credentials, replace the placeholder Telegram chat id `123456789` with yours, and publish the sub-workflows before the Orchestrator.
 
@@ -124,7 +131,7 @@ python3 scripts/sanitize_workflows.py export workflows   # fails if anything loo
 
 ## Lessons learned
 
-A few of the ~51 notes I kept while building it:
+A few of the ~55 notes I kept while building it:
 
 1. **Look at what the source really returns before designing the AI layer.** I planned "Claude reads the description" before noticing the 4zida list API has no description at all; half of what I wanted was already in structured tags.
 2. **Server-rendered sites hide their API in the page.** CityExpert's list isn't an XHR call, it's in the Angular transfer state; Nekretnine.rs ships React Query state in `__NEXT_DATA__`.
@@ -146,6 +153,10 @@ A few of the ~51 notes I kept while building it:
 18. **"Seen in previous executions" means previous.** The same Halo listing came in two emails of one run (a municipality search and the old combined one) and was sent twice, because n8n's dedup only remembers earlier runs. Duplicates inside a batch need their own step.
 19. **Check that a fallback can actually fire.** The "5 of N listings in this email" button matched only the combined search's link format; municipality emails use a different URL, so an overflowing one would have gone unnoticed. I found it only by testing with real emails.
 
+20. **A source can die without a single failed run.** The Gmail OAuth app was still in "Testing", so its refresh token expired after 7 days and the Halo trigger simply stopped seeing email. Nothing failed; a daily check on when the last email arrived caught it. I replaced OAuth with IMAP and an app password, so there is no token to expire.
+21. **Bot protection gets stricter over time.** Nekretnine.rs went from letting one request through to a captcha on the first one. A source that worked last week needs a health check, and when the site says no, the answer is to pause it, not to work around it.
+22. **Long-lived connections don't survive a sleeping laptop.** After the laptop slept or lost DNS, the IMAP connection died silently and five days of email went unread, while every scheduled workflow kept running normally. Now the triggers reconnect every 30 minutes, and missed emails are backfilled quietly (stored and scored, no flood of old messages).
+
 ## What I'd do next
 
 The project is feature-frozen; these are the next steps I'd take, in order of value:
@@ -153,7 +164,7 @@ The project is feature-frozen; these are the next steps I'd take, in order of va
 - **Rate photos once per flat, not per listing.** The same flat on two sites gets two ratings today (rare, ~1k tokens each).
 - **Webhook instead of polling** (domain + Cloudflare Tunnel), so the bot answers instantly instead of within 2 minutes.
 - **A `runs` table with per-run metrics** (listings per source, tokens, load-job time) and a small dashboard on top of it.
-- **Move off the laptop** to a Compute Engine VM on Google Cloud, next to BigQuery, with secrets in Secret Manager instead of n8n data tables.
+- **Move off the laptop** (now the biggest source of gaps: sleep, network drops) to a Compute Engine VM on Google Cloud, next to BigQuery, with secrets in Secret Manager instead of n8n data tables.
 
 ## License
 

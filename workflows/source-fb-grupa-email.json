@@ -1,0 +1,1131 @@
+{
+  "id": "gReP3uhQ4N7Su2mg",
+  "name": "Source - FB grupa (email)",
+  "description": "FB group notification mails (IMAP, only allowed groups, no Marketplace) → FB post to listing (Claude) + post photo rating → BigQuery → score → Telegram. Too little info → reminder with the post link so Damjan sends a screenshot.",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "b1d2acaf-8a44-4b3a-a906-c8fe8185c99a",
+      "name": "NewMailsOnly",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.metadata?.['message-id'] || ($json.subject + '|' + $json.date) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e3d97126-91cd-40c2-975d-ebca4df0f124",
+      "name": "ParseFbMail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Facebook group notification mail (groupupdates@facebookmail.com) → one post.\n// Plain-text part: the whole post text in quotes after the greeting + the \"Prikaži na Fejsbuku\" link.\n// HTML part: post photos (fbcdn t39.30808-6; profile pictures are t39.30808-1 / t1.6435-1 and are skipped).\n// Link: facebook.com/nd/?groups/<group>/permalink/<post>/&<tracking> → only the clean permalink is kept (tracking/token parameters dropped).\n// Only allowed groups; Marketplace posts (\"... je objavila nešto za prodaju\", Damjan 5.12.: not wanted) are skipped.\nconst GROUPS = { '2015459385437769': 'Izdavanje stanova - Beograd' };\nconst MIN_TEXT = 30;\nconst out = [];\nfor (const { json: m } of $input.all()) {\n  const plain = String(m.textPlain || '');\n  const html = String(m.textHtml || '');\n  const subject = String(m.subject || '');\n  const view = (plain.match(/(?:Прикажи на Фејсбуку|View on Facebook)\\s*(https?:\\/\\/\\S+)/) || [])[1] || '';\n  const target = decodeURIComponent((view.split('?')[1] || '').split('&')[0] || '');\n  const pm = target.match(/^groups\\/(\\d+)\\/permalink\\/(\\d+)/);\n  const groupId = pm ? pm[1] : null;\n  if (!groupId || !GROUPS[groupId]) continue;\n  if (/за продају|for sale/i.test(subject)) continue;\n  const url = `https://www.facebook.com/groups/${pm[1]}/permalink/${pm[2]}/`;\n  const tm = plain.match(/(?:Здраво|Hi)[^\\n]*,\\s*\"([\\s\\S]*?)\"\\s*\\n?=+/);\n  const text = tm ? tm[1].trim() : '';\n  const photos = [...new Set([...html.matchAll(/src=\"(https:\\/\\/scontent[^\"]+\\/t39\\.30808-6\\/[^\"]+)\"/g)].map(x => x[1].replace(/&amp;/g, '&')))];\n  out.push({ json: {\n    kind: text.length >= MIN_TEXT ? 'post' : 'sparse',\n    text, url, grupa: GROUPS[groupId], post_id: pm[2],\n    slika: photos[0] || '', slike_broj: photos.length,\n    naslov_mejla: subject.replace(/^[^:]*:\\s*/, '').slice(0, 120),\n    mail_date: m.date || null\n  } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "bab60b7d-b7f8-43b7-b643-ead1859ecdcb",
+      "name": "TooLittleInMail",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "sp1",
+              "leftValue": "={{ $json.kind === 'sparse' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "545b1647-6b8c-451f-b1f5-52bdf9a348c9",
+      "name": "SendFbReminder",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; const what = j.naslov && j.naslov !== 'FB oglas' ? j.naslov : (j.naslov_mejla || j.text || 'nova objava'); const known = [j.cena != null ? j.cena + ' €' : null, j.m2 != null ? j.m2 + ' m²' : null, j.opstina || null].filter(Boolean).join(' · '); return `📘 <b>FB objava sa malo podataka</b> (${esc(j.grupa || 'FB grupa')})\\n📝 ${esc(String(what).slice(0, 140))}` + (known ? `\\n🏠 ${esc(known)}` : '') + `\\n👉 Otvori je i pošalji mi screenshot, pa je obrađujem kao ostale.`; })() }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Otvori objavu na FB",
+                    "additionalFields": {
+                      "url": "={{ $json.url }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "webhookId": "6e085deb-9456-49a8-a9c0-a4a21ee6f0f0"
+    },
+    {
+      "id": "fdf46750-a0da-40ed-9851-cf940a64f0af",
+      "name": "RunFbExtraction",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        896,
+        288
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ciV3G8I8EjyILsc3"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1b159c88-5b77-49d7-a558-a09646401c10",
+      "name": "ClassifyFb",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        288
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Result of FB post to listing (Claude) per post:\n//   not an offer (someone looking for a flat, ads), parse error → dropped;\n//   same post twice in this run (FB re-sends edited posts) → once (Remove Duplicates only sees previous runs);\n//   same flat already in the database (Claude vision) → 'known' (one line, not loaded again);\n//   already fails the filter on what is known (m² < 30, < 1.5 rooms, unfurnished, > 600 €) → 'new' (stored, FilterFb sends nothing);\n//   no price, or neither m² nor municipality → 'sparse' (reminder with the link → Damjan sends a screenshot);\n//   otherwise → 'new' (photo rating, BigQuery, score, Telegram).\n// FB post to listing runs once per mail, so its outputs are in the same order as the mails that went in.\nconst mails = $('TooLittleInMail').all(1);\nconst seen = new Set();\nreturn $input.all().flatMap(({ json: L }, i) => {\n  const mail = mails[i]?.json ?? {};\n  if (!L || !L.id || L.parse_error || L.jeste_ponuda !== true) return [];\n  if (seen.has(L.id)) return [];\n  seen.add(L.id);\n  const base = { ...L, url: L.url || mail.url || '', grupa: mail.grupa || '', naslov_mejla: mail.naslov_mejla || '' };\n  if (L.dup_isti === true) return [{ json: { ...base, route: 'known' } }];\n  const failsKnown = (L.m2 != null && L.m2 < 30) || (L.sobe != null && L.sobe < 1.5) || L.namesten === 'ne' || (L.cena != null && L.cena > 600);\n  if (failsKnown) return [{ json: { ...base, route: 'new' } }];\n  if (L.cena == null || (L.m2 == null && !L.opstina)) return [{ json: { ...base, route: 'sparse' } }];\n  return [{ json: { ...base, route: 'new' } }];\n});"
+      }
+    },
+    {
+      "id": "e30597e3-599f-4f38-a795-abd89cdf3cec",
+      "name": "RemoveDuplicateFb",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        288
+      ],
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.id }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "741f8e6a-c3bd-4d97-87e1-6aae472ecc80",
+      "name": "RouteFb",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1568,
+        272
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "new",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "new"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "known",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "known"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "sparse",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "sparse"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a55b2afd-598a-4e16-91bd-68dd43f66a2b",
+      "name": "ApplyFbPhotos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Photo rating (same sub-workflow as the other sources) merged by id; without it the listing continues.\nconst photos = {};\nfor (const i of $input.all()) if (i.json && i.json.id && i.json.photo_ok === true) photos[i.json.id] = i.json;\nreturn $('RouteFb').all(0).map(({ json: j }) => {\n  const { route, naslov_mejla, ...rest } = j;\n  const ph = photos[j.id];\n  return { json: ph ? { ...rest, kvalitet: ph.kvalitet ?? null, kvalitet_opis: ph.kvalitet_opis ?? null } : rest };\n});"
+      }
+    },
+    {
+      "id": "3900a9e5-90c0-4193-91ab-e4fc5e26385a",
+      "name": "BuildFbLoadJob",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\nconst ndjson = items.map(i => JSON.stringify(i.json)).join('\\n');\nconst metadata = { configuration: { load: {\n  destinationTable: { projectId: 'stan-hunter', datasetId: 'stan_hunter', tableId: 'listings' },\n  sourceFormat: 'NEWLINE_DELIMITED_JSON', writeDisposition: 'WRITE_APPEND', ignoreUnknownValues: true\n} } };\nreturn [{ json: { metadata, ndjson, count: items.length } }];"
+      }
+    },
+    {
+      "id": "8347c811-a9a0-4a11-b864-e14d037e4960",
+      "name": "StartFbLoadJob",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://bigquery.googleapis.com/upload/bigquery/v2/projects/stan-hunter/jobs?uploadType=resumable",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.metadata }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "be3897f0-3b9e-426b-b81a-7f173eb7cb3c",
+      "name": "UploadFbNdjson",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2688,
+        96
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.headers.location }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/octet-stream",
+        "body": "={{ $('BuildFbLoadJob').item.json.ndjson }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "95922797-38bf-41e9-80fd-75ebfac59611",
+      "name": "WaitForFbLoad",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2912,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/jobs/{{ $json.jobReference.jobId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "location",
+              "value": "EU"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "poll",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.status?.state === 'DONE' }}",
+              "limitPagesFetched": true,
+              "maxRequests": 10,
+              "requestInterval": 2000
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d975f7d9-28f3-47ba-ac30-4a52339f0b65",
+      "name": "GetFbScores",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3136,
+        96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { query: 'SELECT id, ocena, lok FROM `stan-hunter.stan_hunter.listings_scored` WHERE id IN UNNEST(@ids)', useLegacySql: false, location: 'EU', timeoutMs: 30000, parameterMode: 'NAMED', queryParameters: [{ name: 'ids', parameterType: { type: 'ARRAY', arrayType: { type: 'STRING' } }, parameterValue: { arrayValues: ($('ApplyFbPhotos').all().map(i => i.json.id).filter(Boolean).length ? $('ApplyFbPhotos').all().map(i => i.json.id).filter(Boolean) : ['-']).map(v => ({ value: v })) } }] } }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ab39cc25-5b05-4098-849d-76d8e408432c",
+      "name": "AttachFbScores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 0–100 score from listings_scored (same formula as everywhere). No score (load failed) → message without it.\nconst r = $input.first()?.json ?? {};\nconst fields = (r.schema?.fields || []).map(f => f.name);\nconst scores = {};\nfor (const row of r.rows || []) {\n  const o = Object.fromEntries(row.f.map((c, i) => [fields[i], c.v]));\n  scores[o.id] = { ocena: o.ocena === null ? null : Math.round(Number(o.ocena)), lok: o.lok === null ? null : Number(o.lok) };\n}\nreturn $('ApplyFbPhotos').all().map(i => ({ json: { ...i.json, ocena: scores[i.json.id]?.ocena ?? null, lok: scores[i.json.id]?.lok ?? null } }));"
+      }
+    },
+    {
+      "id": "79dcd453-7e7b-4c19-8ae2-a257171d13f1",
+      "name": "FilterFb",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        3584,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f1",
+              "leftValue": "={{ $json.prosao_filter }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9a180e55-a904-4202-8960-1e3bbdb3611a",
+      "name": "HasPhoto",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3808,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "hp1",
+              "leftValue": "={{ /^https:\\/\\//.test($json.slika || '') }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0668f296-cbe2-4b05-8e8d-12bba8c9d631",
+      "name": "SendFbToTelegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4032,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendPhoto",
+        "chatId": "123456789",
+        "file": "={{ $json.slika }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⭐ Sačuvaj",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    }
+                  },
+                  {
+                    "text": "🗑 Obriši",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "caption": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; const ocena = (j.ocena ?? null) !== null ? `\\n⭐ <b>${j.ocena}</b>/100` : ''; const slike = (j.kvalitet ?? null) !== null ? `\\n📸 Slike: ${j.kvalitet}/5${j.kvalitet_opis ? ' – ' + esc(j.kvalitet_opis) : ''}` : ''; const mesto = [j.naselje, j.opstina].filter(Boolean).map(esc).join(', ') || '?'; const extra = [j.depozit_eur != null ? `depozit ${j.depozit_eur} €` : null, j.provizija ? `provizija: ${esc(j.provizija)}` : null, j.rezije_eur != null ? `režije ~${j.rezije_eur} €` : null, j.kucni_ljubimci && j.kucni_ljubimci !== 'nepoznato' ? `ljubimci: ${j.kucni_ljubimci}` : null].filter(Boolean).join(' · '); return `🏠 <b>${j.cena ?? '?'} €</b> · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba${ocena}\\n📍 ${mesto}${(j.lok ?? null) !== null ? ` (lokacija ${j.lok}/5)` : ''}\\n🛋 Namešten: ${j.namesten}${slike}` + (extra ? `\\n💶 ${extra}` : '') + (j.sumnjiv_oglas ? `\\n⚠️ Sumnjivo: ${esc(j.sumnjiv_razlog || '')}` : '') + `\\n📝 ${esc(j.naslov)}\\n🌐 FB grupa (mejl)\\n🔗 <a href=\"${esc(j.url)}\">Otvori objavu</a>`; })() }}"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "webhookId": "6b875820-cfcc-4932-880e-baa49a76705b"
+    },
+    {
+      "id": "c5a4f11b-ab59-438b-8bba-c0819774c0f4",
+      "name": "SendFbTextToTelegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4032,
+        192
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; const ocena = (j.ocena ?? null) !== null ? `\\n⭐ <b>${j.ocena}</b>/100` : ''; const slike = (j.kvalitet ?? null) !== null ? `\\n📸 Slike: ${j.kvalitet}/5${j.kvalitet_opis ? ' – ' + esc(j.kvalitet_opis) : ''}` : ''; const mesto = [j.naselje, j.opstina].filter(Boolean).map(esc).join(', ') || '?'; const extra = [j.depozit_eur != null ? `depozit ${j.depozit_eur} €` : null, j.provizija ? `provizija: ${esc(j.provizija)}` : null, j.rezije_eur != null ? `režije ~${j.rezije_eur} €` : null, j.kucni_ljubimci && j.kucni_ljubimci !== 'nepoznato' ? `ljubimci: ${j.kucni_ljubimci}` : null].filter(Boolean).join(' · '); return `🏠 <b>${j.cena ?? '?'} €</b> · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba${ocena}\\n📍 ${mesto}${(j.lok ?? null) !== null ? ` (lokacija ${j.lok}/5)` : ''}\\n🛋 Namešten: ${j.namesten}${slike}` + (extra ? `\\n💶 ${extra}` : '') + (j.sumnjiv_oglas ? `\\n⚠️ Sumnjivo: ${esc(j.sumnjiv_razlog || '')}` : '') + `\\n📝 ${esc(j.naslov)}\\n🌐 FB grupa (mejl)\\n🔗 <a href=\"${esc(j.url)}\">Otvori objavu</a>`; })() }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⭐ Sačuvaj",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    }
+                  },
+                  {
+                    "text": "🗑 Obriši",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "webhookId": "b08e0438-a8b2-4108-b1ee-24c7327412fc"
+    },
+    {
+      "id": "985fc4b3-fda5-4977-905e-3df75934c1d7",
+      "name": "SendFbKnownNote",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        288
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; return `↪ <b>Isti stan</b> kao <a href=\"${esc(j.dup_url)}\">${esc(j.dup_izvor)} oglas</a>, sada i u FB grupi\\n🏠 ${j.cena ?? '?'} € · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba${(j.dup_ocena ?? null) !== null ? ` · ⭐ ${j.dup_ocena}/100` : ''}` + (j.dup_razlog ? `\\n🤖 ${esc(j.dup_razlog)}` : '') + (j.url ? `\\n🔗 <a href=\"${esc(j.url)}\">Objava na FB</a>` : ''); })() }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_notification": true,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "aad957d5-3f71-453d-b65c-a4ef816bba49"
+    },
+    {
+      "id": "08d24549-3c3c-4054-aa5c-3e255d46410f",
+      "name": "SendFbReminderAfterClaude",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        480
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; const what = j.naslov && j.naslov !== 'FB oglas' ? j.naslov : (j.naslov_mejla || j.text || 'nova objava'); const known = [j.cena != null ? j.cena + ' €' : null, j.m2 != null ? j.m2 + ' m²' : null, j.opstina || null].filter(Boolean).join(' · '); return `📘 <b>FB objava sa malo podataka</b> (${esc(j.grupa || 'FB grupa')})\\n📝 ${esc(String(what).slice(0, 140))}` + (known ? `\\n🏠 ${esc(known)}` : '') + `\\n👉 Otvori je i pošalji mi screenshot, pa je obrađujem kao ostale.`; })() }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Otvori objavu na FB",
+                    "additionalFields": {
+                      "url": "={{ $json.url }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "webhookId": "10555237-b837-42c8-9234-dc6fb28b3718"
+    },
+    {
+      "id": "c2089eab-a535-4028-9573-31773cbb5d0f",
+      "name": "DownloadFbPhoto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1800,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "options": {
+          "response": {
+            "response": {
+              "outputPropertyName": "data",
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 20000
+        },
+        "url": "={{ $json.prosao_filter === true && /^https:\\/\\//.test($json.slika || '') ? $json.slika : 'https://invalid.invalid/' }}"
+      },
+      "notes": "Claude cannot fetch fbcdn URLs itself (Bad request, 5.12.) → n8n downloads the cover photo and sends it as binary.",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "f6e0dbad-42ab-452f-b30b-c67bded4d5ec",
+      "name": "RateFbPhoto",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        2024,
+        0
+      ],
+      "parameters": {
+        "binaryPropertyName": "data",
+        "inputType": "binary",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-haiku-5-5"
+        },
+        "operation": "analyze",
+        "options": {
+          "maxTokens": 4000
+        },
+        "resource": "image",
+        "simplify": true,
+        "text": "Na slici je glavna fotografija iz oglasa za izdavanje stana u Beogradu. Oceni stan sa slike. stanje: 1 = staro i dotrajalo (zastareo nameštaj, stari podovi, oronulo kupatilo ili kuhinja), 3 = održavano ali ne novo, 5 = novo ili sveže renovirano. opremljenost: 1 = prazno ili samo osnovno, 3 = uobičajeno opremljeno, 5 = kompletno i moderno opremljeno. Ako slika ne prikazuje unutrašnjost stana (zgrada spolja, ulica, mapa, tlocrt, logo agencije), vrati null za obe ocene. Vrati ISKLJUČIVO jedan JSON objekat, bez objašnjenja i bez markdown ograda: {\"stanje\": broj 1-5 ili null, \"opremljenost\": broj 1-5 ili null, \"opis\": \"najviše 8 reči na srpskom, latinica, ekavica\"}"
+      },
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3620b91e-9b1b-47da-89bb-0efe75ed639b",
+      "name": "ParseFbPhoto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2248,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Same 1–5 scale and parsing as `Enrich - photo quality`: kvalitet = mean of condition and furnishing; anything unclear → photo_ok false.\n// One output per listing of the 'new' branch, in the same order (download and Claude run once per item).\nconst listings = $('RouteFb').all(0);\nconst CYR = { 'а':'a','б':'b','в':'v','г':'g','д':'d','ђ':'đ','е':'e','ж':'ž','з':'z','и':'i','ј':'j','к':'k','л':'l','љ':'lj','м':'m','н':'n','њ':'nj','о':'o','п':'p','р':'r','с':'s','т':'t','ћ':'ć','у':'u','ф':'f','х':'h','ц':'c','ч':'č','џ':'dž','ш':'š' };\nconst lat = t => t.replace(/[Ѐ-ӿ]/g, ch => { const low = ch.toLowerCase(); const r = CYR[low] ?? ''; return ch === low ? r : r.charAt(0).toUpperCase() + r.slice(1); });\nconst score = v => { const n = Number(v); return v === null || v === undefined || !Number.isFinite(n) ? null : Math.min(5, Math.max(1, n)); };\nreturn $input.all().map(({ json: r }, i) => {\n  const id = listings[i]?.json?.id;\n  const blocks = Array.isArray(r.content) ? r.content : [];\n  const raw = String(r.merged_response || blocks.filter(c => c.type === 'text').map(c => c.text).join('') || r.text || '');\n  let p = null;\n  try { p = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (e) { p = null; }\n  if (!p || r.error) return { json: { id, photo_ok: false } };\n  const parts = [score(p.stanje), score(p.opremljenost)].filter(x => x !== null);\n  const kvalitet = parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) / parts.length * 10) / 10 : null;\n  const opis = typeof p.opis === 'string' && p.opis.trim() ? lat(p.opis.trim()).slice(0, 80) : null;\n  return { json: { id, photo_ok: true, kvalitet, kvalitet_opis: kvalitet === null ? null : opis } };\n});",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "48ebc758-e7ac-4b1a-ab6a-c2e3c64d22f7",
+      "name": "OnFbGroupMail",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "downloadAttachments": false,
+        "format": "simple",
+        "mailbox": "INBOX",
+        "options": {
+          "customEmailConfig": "[[\"FROM\", \"groupupdates@facebookmail.com\"], [\"SINCE\", \"5-Dec-2026\"]]",
+          "trackLastMessageId": true,
+          "forceReconnect": 30
+        },
+        "postProcessAction": "nothing"
+      },
+      "credentials": {
+        "imap": {
+          "name": "Gmail IMAP"
+        }
+      },
+      "notes": "FB group notification mails (IMAP, Gmail app password). Nothing is marked as read; trackLastMessageId = each mail once; NewMailsOnly also dedups by Message-ID. forceReconnect 30 min (10.12.): after laptop sleep or a DNS drop the IMAP connection died silently."
+    }
+  ],
+  "connections": {
+    "NewMailsOnly": {
+      "main": [
+        [
+          {
+            "node": "ParseFbMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ParseFbMail": {
+      "main": [
+        [
+          {
+            "node": "TooLittleInMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TooLittleInMail": {
+      "main": [
+        [
+          {
+            "node": "SendFbReminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RunFbExtraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RunFbExtraction": {
+      "main": [
+        [
+          {
+            "node": "ClassifyFb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ClassifyFb": {
+      "main": [
+        [
+          {
+            "node": "RemoveDuplicateFb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RemoveDuplicateFb": {
+      "main": [
+        [
+          {
+            "node": "RouteFb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RouteFb": {
+      "main": [
+        [
+          {
+            "node": "DownloadFbPhoto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SendFbKnownNote",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SendFbReminderAfterClaude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ApplyFbPhotos": {
+      "main": [
+        [
+          {
+            "node": "BuildFbLoadJob",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildFbLoadJob": {
+      "main": [
+        [
+          {
+            "node": "StartFbLoadJob",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "StartFbLoadJob": {
+      "main": [
+        [
+          {
+            "node": "UploadFbNdjson",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UploadFbNdjson": {
+      "main": [
+        [
+          {
+            "node": "WaitForFbLoad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WaitForFbLoad": {
+      "main": [
+        [
+          {
+            "node": "GetFbScores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetFbScores": {
+      "main": [
+        [
+          {
+            "node": "AttachFbScores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AttachFbScores": {
+      "main": [
+        [
+          {
+            "node": "FilterFb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FilterFb": {
+      "main": [
+        [
+          {
+            "node": "HasPhoto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HasPhoto": {
+      "main": [
+        [
+          {
+            "node": "SendFbToTelegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SendFbTextToTelegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DownloadFbPhoto": {
+      "main": [
+        [
+          {
+            "node": "RateFbPhoto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RateFbPhoto": {
+      "main": [
+        [
+          {
+            "node": "ParseFbPhoto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ParseFbPhoto": {
+      "main": [
+        [
+          {
+            "node": "ApplyFbPhotos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OnFbGroupMail": {
+      "main": [
+        [
+          {
+            "node": "NewMailsOnly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "UTOIDEVnd1km2Fjp",
+    "timezone": "Europe/Belgrade"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "02e5a610-0485-4f53-a1b8-b219e2c92524",
+      "name": "Mail in",
+      "nodeIds": [
+        "b1d2acaf-8a44-4b3a-a906-c8fe8185c99a",
+        "e3d97126-91cd-40c2-975d-ebca4df0f124",
+        "bab60b7d-b7f8-43b7-b643-ead1859ecdcb"
+      ],
+      "description": "New FB group mails only; post text, clean permalink and photos; Marketplace and other groups skipped"
+    },
+    {
+      "id": "e69d176b-fe7b-457f-9dd0-3dc2c31b4588",
+      "name": "Claude: extract + classify",
+      "nodeIds": [
+        "fdf46750-a0da-40ed-9851-cf940a64f0af",
+        "1b159c88-5b77-49d7-a558-a09646401c10",
+        "e30597e3-599f-4f38-a795-abd89cdf3cec",
+        "741f8e6a-c3bd-4d97-87e1-6aae472ecc80"
+      ],
+      "description": "FB post to listing (Claude, same-flat check); not an offer dropped; new / known / too little info"
+    },
+    {
+      "id": "1af5f97d-a3b9-4780-884d-789cdc76a100",
+      "name": "Photo + BigQuery load + score",
+      "nodeIds": [
+        "c2089eab-a535-4028-9573-31773cbb5d0f",
+        "f6e0dbad-42ab-452f-b30b-c67bded4d5ec",
+        "3620b91e-9b1b-47da-89bb-0efe75ed639b",
+        "a55b2afd-598a-4e16-91bd-68dd43f66a2b",
+        "3900a9e5-90c0-4193-91ab-e4fc5e26385a",
+        "8347c811-a9a0-4a11-b864-e14d037e4960",
+        "be3897f0-3b9e-426b-b81a-7f173eb7cb3c",
+        "95922797-38bf-41e9-80fd-75ebfac59611",
+        "d975f7d9-28f3-47ba-ac30-4a52339f0b65",
+        "ab39cc25-5b05-4098-849d-76d8e408432c"
+      ],
+      "description": "Post photo downloaded and rated by Claude vision; load job until DONE; 0-100 score"
+    },
+    {
+      "id": "62c43b76-6313-4cc1-9800-d902570a0361",
+      "name": "Telegram",
+      "nodeIds": [
+        "79dcd453-7e7b-4c19-8ae2-a257171d13f1",
+        "9a180e55-a904-4202-8960-1e3bbdb3611a",
+        "0668f296-cbe2-4b05-8e8d-12bba8c9d631",
+        "c5a4f11b-ab59-438b-8bba-c0819774c0f4"
+      ],
+      "description": "Passes filter → message with photo (or text only)"
+    }
+  ],
+  "sourceWorkflowId": null,
+  "tags": [
+    "source",
+    "stan-hunter"
+  ],
+  "versionMetadata": {
+    "name": "Group update",
+    "description": "Updated workflow"
+  }
+}

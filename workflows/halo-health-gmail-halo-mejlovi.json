@@ -1,0 +1,161 @@
+{
+  "id": "TXbbeaeAxUsNHKIJ",
+  "name": "Halo health (Gmail + Halo mejlovi)",
+  "description": "Stan Hunter: every day at 09:05 checks halo_last_mail (written by the Halo source on every mail, IMAP since 5.12.). Alarm if missing or older than 30 h; quiet otherwise.",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "e914d27c-289f-4d10-8ad2-51d88f61143a",
+      "name": "Daily0905",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9,
+              "triggerAtMinute": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "47c8c453-516f-4490-8c33-51cc8be0c444",
+      "name": "Assess",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Halo health (since 5.12.2026): did Halo mails reach n8n recently?\n// Source - Halo oglasi (email) reads mail over IMAP (Gmail app password) and writes halo_last_mail to stan_hunter_kv on every mail.\n// An IMAP trigger that cannot log in does not reach Error alerts, so this check on the input is the alarm.\n// Mails arrive once a day around 09:00 and this runs at 09:05 → limit 30 h, not 24.\nconst MAX_H = 30;\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst when = t => new Date(t).toLocaleString('sr-RS', { timeZone: 'Europe/Belgrade' });\nconst row = $input.first()?.json ?? {};\nif (row.error) {\n  const e = row.error;\n  const msg = String(typeof e === 'string' ? e : (e.message ?? JSON.stringify(e))).slice(0, 300);\n  return [{ json: { text: `🚨 Stan Hunter: Halo health ne može da pročita data table\\n💬 ${esc(msg)}\\n🕒 ${when(Date.now())}` } }];\n}\nconst t = Date.parse(row.value ?? '') || null;\nconst h = t ? (Date.now() - t) / 3600000 : null;\nif (h !== null && h <= MAX_H) return [];\nreturn [{ json: { text: '⚠️ Stan Hunter: Halo mejlovi ne stižu u n8n\\n'\n  + (h === null ? '📧 Još nijedan Halo mejl nije obrađen preko IMAP-a.\\n' : `📧 Poslednji Halo mejl obrađen: ${esc(when(t))} (pre ${Math.floor(h)} h).\\n`)\n  + '🔧 Proveri: 1) n8n → Credentials → „Gmail IMAP\" (app password) i da je „Source - Halo oglasi (email)\" aktivan; 2) sačuvane pretrage na halooglasi.com (obaveštenja na mejl).' } }];\n"
+      }
+    },
+    {
+      "id": "cef2f814-9179-4fd9-b7da-992fd36937c7",
+      "name": "SendHealthAlarm",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "webhookId": "e1a4a5a2-3e6b-4e0c-9c24-c784141e5d24"
+    },
+    {
+      "id": "e1604818-601b-438a-9ce9-11845a221364",
+      "name": "GetHaloLastMail",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SpQhEI3UDwSVrhGw"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "name",
+              "keyValue": "halo_last_mail"
+            }
+          ]
+        },
+        "limit": 1,
+        "matchType": "allConditions",
+        "operation": "get",
+        "resource": "row",
+        "returnAll": false
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "Assess": {
+      "main": [
+        [
+          {
+            "node": "SendHealthAlarm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily0905": {
+      "main": [
+        [
+          {
+            "node": "GetHaloLastMail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetHaloLastMail": {
+      "main": [
+        [
+          {
+            "node": "Assess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "timezone": "Europe/Belgrade",
+    "saveManualExecutions": true,
+    "errorWorkflow": "UTOIDEVnd1km2Fjp"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [],
+  "sourceWorkflowId": null,
+  "tags": [
+    "error-handling",
+    "stan-hunter"
+  ],
+  "versionMetadata": {
+    "name": "Health: check halo_last_mail instead of Gmail API",
+    "description": "Halo source moved to IMAP. Health now reads halo_last_mail (written by the source on every Halo mail) from stan_hunter_kv; alarm if missing or older than 30 h (mails arrive ~09:00, check is 09:05)."
+  }
+}

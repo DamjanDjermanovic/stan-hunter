@@ -1,7 +1,7 @@
 {
   "id": "UTOIDEVnd1km2Fjp",
   "name": "Error alerts (Telegram)",
-  "description": "Error Trigger → message without secrets → Telegram, throttled to once per hour per error. Shared error workflow for all Stan Hunter workflows.",
+  "description": "Error Trigger → message without secrets → Telegram, throttled to once per hour per error. Not sent (no internet) → queue, sent every 10 min when Telegram answers. Shared error workflow for all Stan Hunter workflows.",
   "active": true,
   "isArchived": false,
   "nodes": [
@@ -52,10 +52,109 @@
       },
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
-      "webhookId": "23b37045-5a3b-4865-81d8-dafce2912d8d"
+      "webhookId": "23b37045-5a3b-4865-81d8-dafce2912d8d",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "3694b3b1-6f1a-4eee-be32-a367f8d016e4",
+      "name": "QueueAlert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Error alerts / QueueAlert: Telegram refused the alarm 5 times, 5 s apart (usually no internet on the laptop). The alarm\n// waits in this workflow's static data and FlushQueue sends it once Telegram answers again (Stan Kupac ODLUKA\n// 2026-11-26 09:45). At most 20 alarms wait; older ones are dropped and counted. The run itself succeeds, so n8n saves\n// the static data.\nconst MAX = 20;\nconst st = $getWorkflowStaticData('global');\nconst queue = Array.isArray(st.queue) ? st.queue : [];\nfor (const { json } of $('BuildAlert').all()) queue.push({ text: String(json.text ?? ''), at: Date.now() });\nconst drop = Math.max(0, queue.length - MAX);\nif (drop) st.dropped = (st.dropped || 0) + drop;\nst.queue = queue.slice(drop);\nreturn [];\n"
+      }
+    },
+    {
+      "id": "be72655c-5a59-45b9-ba70-880ea7e43628",
+      "name": "Every10Min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        304
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b98ec7e6-f305-4d16-9ecd-df48f3be78de",
+      "name": "FlushQueue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        304
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Error alerts / FlushQueue (every 10 min): the alarms QueueAlert kept go out in one message, oldest first, marked as late.\n// An empty queue gives no item, so nothing is sent and the static data is not touched. The queue is emptied only by\n// MarkSent, after Telegram has accepted the message; if sending fails again, the alarms wait for the next round.\nconst LIMIT = 3800; // Telegram allows 4096 characters per message\nconst st = $getWorkflowStaticData('global');\nconst queue = Array.isArray(st.queue) ? st.queue : [];\nif (!queue.length) return [];\nconst parts = [];\nlet len = 0;\nfor (const a of queue) {\n  const t = String(a.text ?? '');\n  if (parts.length && len + t.length + 2 > LIMIT) break;\n  parts.push(t.slice(0, LIMIT));\n  len += t.length + 2;\n}\nconst rest = queue.length - parts.length;\nconst head = `⏳ Zakasnela upozorenja (${parts.length}): Telegram nije bio dostupan, verovatno nije bilo interneta`\n  + (st.dropped ? `\\n➕ Još ${st.dropped} starijih nije stalo u red` : '')\n  + (rest ? `\\n➕ Još ${rest} stiže u sledećoj poruci` : '');\nreturn [{ json: { count: parts.length, text: `${head}\\n\\n${parts.join('\\n\\n')}` } }];\n"
+      }
+    },
+    {
+      "id": "df5809e9-7351-44c7-a760-f305389acc7b",
+      "name": "SendQueued",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        304
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "webhookId": "670b9186-bca9-4b2c-b3fb-9ef4d287ddfa"
+    },
+    {
+      "id": "b226d52c-968b-44b8-ac4b-550fd6ad41c3",
+      "name": "MarkSent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        304
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Error alerts / MarkSent: Telegram accepted the late alarms, so they leave the queue (from the front: an alarm that\n// QueueAlert added in the meantime stays at the end).\nconst st = $getWorkflowStaticData('global');\nconst n = Number($('FlushQueue').first().json.count) || 0;\nst.queue = (Array.isArray(st.queue) ? st.queue : []).slice(n);\nst.dropped = 0;\nreturn [];\n"
+      }
     }
   ],
   "connections": {
@@ -80,6 +179,51 @@
           }
         ]
       ]
+    },
+    "SendAlert": {
+      "main": [
+        null,
+        [
+          {
+            "node": "QueueAlert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every10Min": {
+      "main": [
+        [
+          {
+            "node": "FlushQueue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FlushQueue": {
+      "main": [
+        [
+          {
+            "node": "SendQueued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SendQueued": {
+      "main": [
+        [
+          {
+            "node": "MarkSent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -97,7 +241,7 @@
     "stan-hunter"
   ],
   "versionMetadata": {
-    "name": "English comments",
-    "description": "Updated nodes: BuildAlert"
+    "name": "Red za alarme koji ne odu (nema interneta)",
+    "description": "Stan Kupac ODLUKA 2026-11-26 09:45: SendAlert error output → QueueAlert (static data, max 20); Every10Min → FlushQueue → SendQueued (one late message) → MarkSent. Tested with TMP copies (exec 7172, 7175, 7183, 7186, 7188)."
   }
 }

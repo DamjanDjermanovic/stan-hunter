@@ -44,8 +44,8 @@
           "waitForSubWorkflow": true
         }
       },
-      "onError": "continueRegularOutput",
-      "alwaysOutputData": true
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "8714e741-a151-487c-be09-af705b7f33ec",
@@ -79,8 +79,8 @@
           "waitForSubWorkflow": true
         }
       },
-      "onError": "continueRegularOutput",
-      "alwaysOutputData": true
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "d9d4bdd9-db91-4ccd-9f7a-22ff3fa4dbd8",
@@ -165,14 +165,14 @@
           }
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
       "credentials": {
         "googleApi": {
           "name": "Google Service Account account"
         }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000
+      }
     },
     {
       "id": "81474341-fa5e-4ed6-a7a4-d090a0d22384",
@@ -196,14 +196,14 @@
           "timeout": 60000
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
       "credentials": {
         "googleApi": {
           "name": "Google Service Account account"
         }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000
+      }
     },
     {
       "id": "06e59fb7-eea7-4dcf-89bb-27b778100b9d",
@@ -255,15 +255,38 @@
         "additionalFields": {
           "caption": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const ocena = ($json.ocena ?? null) !== null ? `\\n⭐ <b>${$json.ocena}</b>/100` : ''; const troskovi = [$json.provizija ? `Provizija: ${esc($json.provizija)}` : null, ($json.rezije_eur ?? null) !== null ? `Režije ~${$json.rezije_eur} €` : null, $json.min_period_meseci ? `Min. ${$json.min_period_meseci} mes.` : null].filter(Boolean).join(' · '); const slike = ($json.kvalitet ?? null) !== null ? `\\n📸 Slike: ${$json.kvalitet}/5${$json.kvalitet_opis ? ' – ' + esc($json.kvalitet_opis) : ''}` : ''; const oglasivac = $json.oglasivac ? `\\n🏢 ${esc($json.oglasivac)}${$json.bez_provizije === 'da' ? ' · bez provizije' : ''}` : ''; return `🏠 <b>${$json.cena} €</b> · ${$json.m2} m² · ${$json.sobe ?? '?'} soba${ocena}\\n📍 ${esc($json.naselje)}, ${esc($json.opstina)}${($json.lok ?? null) !== null ? ` (lokacija ${$json.lok}/5)` : ''}\\n🛋 Namešten: ${$json.namesten}${slike}\\n🐾 Ljubimci: ${$json.kucni_ljubimci ?? 'nepoznato'} · 💶 Depozit: ${$json.depozit_eur ?? '?'} €${oglasivac}` + (troskovi ? `\\n💼 ${troskovi}` : '') + ($json.sumnjiv_oglas === true ? `\\n⚠️ Sumnjivo: ${esc($json.sumnjiv_razlog || 'proveri oglas')}` : '') + `\\n🌐 ${$json.izvor}\\n🔗 <a href=\"${$json.url}\">Otvori oglas</a>`; })() }}",
           "parse_mode": "HTML"
+        },
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⭐ Sačuvaj",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    }
+                  },
+                  {
+                    "text": "🗑 Obriši",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
         }
       },
+      "webhookId": "35f81cac-e96e-49e4-90e4-bb92038a0535",
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
-      "onError": "continueRegularOutput",
-      "webhookId": "35f81cac-e96e-49e4-90e4-bb92038a0535"
+      "onError": "continueRegularOutput"
     },
     {
       "id": "60fef53e-ef3e-4547-a71b-4ead42638560",
@@ -284,8 +307,9 @@
           "waitForSubWorkflow": true
         }
       },
+      "alwaysOutputData": true,
       "onError": "continueRegularOutput",
-      "alwaysOutputData": true
+      "disabled": true
     },
     {
       "id": "1715ed39-050b-4069-b41e-797abb89eee7",
@@ -297,7 +321,7 @@
         560
       ],
       "parameters": {
-        "jsCode": "// Source health. Run* nodes use continueRegularOutput, so a failing source does not fail the orchestrator\n// and does not trigger Error alerts. Errors or 0 listings per source are caught here instead.\n// Alert after 2 bad runs in a row (~1 h), reminder every 12 (~6 h), message when the source recovers.\nconst SOURCES = { Run4zida: '4zida', RunCityExpert: 'CityExpert', RunNekretnine: 'Nekretnine.rs' };\nconst ALERT_AFTER = 2;\nconst REMIND_EVERY = 12;\n// The Telegram node sends HTML, so <, > and & must be escaped.\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst store = $getWorkflowStaticData('global');\nconst health = { ...(store.sourceHealth || {}) };\nconst lines = [];\n\nfor (const [nodeName, label] of Object.entries(SOURCES)) {\n  let items;\n  try { items = $(nodeName).all(); } catch (e) { continue; } // node did not run in this execution\n  const errItem = items.find(i => i.json.error);\n  const count = items.filter(i => i.json.id).length;\n  let problem = null;\n  if (errItem) {\n    const e = errItem.json.error;\n    problem = 'greška: ' + esc(String(typeof e === 'string' ? e : (e?.message ?? JSON.stringify(e))).slice(0, 150));\n  } else if (count === 0) {\n    problem = '0 oglasa';\n  }\n  const prev = health[label] || { fails: 0, alerted: false };\n  if (problem) {\n    const fails = prev.fails + 1;\n    const alert = fails === ALERT_AFTER || (fails > ALERT_AFTER && (fails - ALERT_AFTER) % REMIND_EVERY === 0);\n    if (alert) lines.push(`❌ ${label}: ${problem} (${fails}× zaredom)`);\n    health[label] = { fails, alerted: prev.alerted || alert };\n  } else {\n    if (prev.alerted) lines.push(`✅ ${label} ponovo radi (${count} oglasa)`);\n    health[label] = { fails: 0, alerted: false };\n  }\n}\n\nstore.sourceHealth = health;\nif (!lines.length) return [];\nreturn [{ json: { text: `🩺 Stan Hunter izvori\\n${lines.join('\\n')}` } }];"
+        "jsCode": "// Source health. Run* nodes use continueRegularOutput, so a failing source does not fail the orchestrator\n// and does not trigger Error alerts. Errors or 0 listings per source are caught here instead.\n// Alert after 2 bad runs in a row (~1 h), reminder every 12 (~6 h), message when the source recovers.\nconst SOURCES = { Run4zida: '4zida', RunCityExpert: 'CityExpert', RunNekretnine: 'Nekretnine.rs' };\nconst ALERT_AFTER = 2;\nconst REMIND_EVERY = 12;\n// Paused sources: their Run node is disabled (no request is sent) and their health is reset, so no alerts while paused.\n// After the date the source counts again: if its Run node is still disabled, \"0 oglasa\" alerts are the reminder to test it.\n// Nekretnine.rs: DataDome 403 on every request since 21.11. 17:32 → paused on 22.11., try again on 25.11.\nconst PAUSED_UNTIL = { 'Nekretnine.rs': '2026-11-25T08:00:00+01:00' };\n// The Telegram node sends HTML, so <, > and & must be escaped.\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst store = $getWorkflowStaticData('global');\nconst health = { ...(store.sourceHealth || {}) };\nconst lines = [];\n\nfor (const [nodeName, label] of Object.entries(SOURCES)) {\n  const until = PAUSED_UNTIL[label];\n  if (until && Date.now() < Date.parse(until)) { health[label] = { fails: 0, alerted: false }; continue; }\n  let items;\n  try { items = $(nodeName).all(); } catch (e) { continue; } // node did not run in this execution\n  const errItem = items.find(i => i.json.error);\n  const count = items.filter(i => i.json.id).length;\n  let problem = null;\n  if (errItem) {\n    const e = errItem.json.error;\n    problem = 'greška: ' + esc(String(typeof e === 'string' ? e : (e?.message ?? JSON.stringify(e))).slice(0, 150));\n  } else if (count === 0) {\n    problem = '0 oglasa';\n  }\n  const prev = health[label] || { fails: 0, alerted: false };\n  if (problem) {\n    const fails = prev.fails + 1;\n    const alert = fails === ALERT_AFTER || (fails > ALERT_AFTER && (fails - ALERT_AFTER) % REMIND_EVERY === 0);\n    if (alert) lines.push(`❌ ${label}: ${problem} (${fails}× zaredom)`);\n    health[label] = { fails, alerted: prev.alerted || alert };\n  } else {\n    if (prev.alerted) lines.push(`✅ ${label} ponovo radi (${count} oglasa)`);\n    health[label] = { fails: 0, alerted: false };\n  }\n}\n\nstore.sourceHealth = health;\nif (!lines.length) return [];\nreturn [{ json: { text: `🩺 Stan Hunter izvori\\n${lines.join('\\n')}` } }];\n"
       }
     },
     {
@@ -317,16 +341,16 @@
           "parse_mode": "HTML"
         }
       },
-      "credentials": {
-        "telegramApi": {
-          "name": "Telegram account"
-        }
-      },
-      "onError": "continueRegularOutput",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
-      "webhookId": "1b2546db-06e6-4b48-9893-2ae5d169aff0"
+      "webhookId": "1b2546db-06e6-4b48-9893-2ae5d169aff0",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "4cb593bf-8375-40a5-b20e-4701069ca834",
@@ -362,15 +386,15 @@
           "timeout": 60000
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "executeOnce": true,
       "credentials": {
         "googleApi": {
           "name": "Google Service Account account"
         }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000,
-      "executeOnce": true
+      }
     },
     {
       "id": "8e9e954b-8ceb-4ed7-81fb-d26a08c7b5fb",
@@ -404,8 +428,8 @@
           "waitForSubWorkflow": true
         }
       },
-      "onError": "continueRegularOutput",
-      "alwaysOutputData": true
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "59ca18bb-5b97-47ca-8445-912345e7a11a",
@@ -452,8 +476,8 @@
           "waitForSubWorkflow": true
         }
       },
-      "onError": "continueRegularOutput",
-      "alwaysOutputData": true
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "54695eb9-f76b-4b48-a64b-004d6b9dd031",
@@ -539,15 +563,15 @@
           "timeout": 45000
         }
       },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
       "credentials": {
         "googleApi": {
           "name": "Google Service Account account"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 2000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "208718ab-7a48-419a-b740-459b60d224b8",
@@ -754,13 +778,13 @@
           "parse_mode": "HTML"
         }
       },
+      "webhookId": "ad2af185-b115-4942-81c4-423673baef91",
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
-      "onError": "continueRegularOutput",
-      "webhookId": "ad2af185-b115-4942-81c4-423673baef91"
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -1205,7 +1229,7 @@
     "stan-hunter"
   ],
   "versionMetadata": {
-    "name": "Same-flat check: up to 3 candidates, same-run listings",
-    "description": "MarkSameFlat keeps the last 3 flats per fingerprint (newest first) and adds each listing right away, so listings in the same run are compared with each other. BuildDupPair emits one pair per candidate; ApplyDupResult merges the verdicts (any isti → note pointing to the oldest match, otherwise full message)."
+    "name": "Dugmad ⭐ Sačuvaj + 🗑 Obriši na poruci o oglasu",
+    "description": "Stan Kupac ODLUKA 2026-11-27 11:30: SendFlatsToTelegram gets ⭐ Sačuvaj (fav:<id>) next to 🗑 Obriši (del:<id>); x: when the id is not safe."
   }
 }

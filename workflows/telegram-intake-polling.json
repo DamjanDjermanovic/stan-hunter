@@ -12,7 +12,7 @@
       "typeVersion": 1.4,
       "position": [
         0,
-        0
+        64
       ],
       "parameters": {
         "rule": {
@@ -31,18 +31,16 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        224,
-        0
+        288,
+        304
       ],
       "parameters": {
-        "resource": "row",
         "operation": "get",
         "dataTableId": {
           "__rl": true,
           "mode": "id",
           "value": "SpQhEI3UDwSVrhGw"
         },
-        "matchType": "anyCondition",
         "filters": {
           "conditions": []
         },
@@ -55,12 +53,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        448,
-        0
+        512,
+        304
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "language": "javaScript",
         "jsCode": "const rows = $input.all().map(i => i.json);\nconst get = n => (rows.find(r => r.name === n) || {}).value;\nconst token = String(get('telegram_bot_token') || '').trim();\nconst offset = Number(get('telegram_offset') || 0);\n// Without a token the workflow cannot work, so this must raise an alert instead of passing silently.\nif (!token) {\n  throw new Error('Nema telegram_bot_token u data table stan_hunter_kv');\n}\nreturn [{ json: { token: token, offset: offset } }];"
       }
     },
@@ -70,14 +66,12 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        672,
-        0
+        736,
+        304
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://api.telegram.org/bot{{ $json.token }}/getUpdates",
         "sendQuery": true,
-        "specifyQuery": "keypair",
         "queryParameters": {
           "parameters": [
             {
@@ -109,8 +103,8 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1.1,
       "position": [
-        896,
-        0
+        960,
+        208
       ],
       "parameters": {
         "fieldToSplitOut": "result",
@@ -123,12 +117,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1120,
-        -160
+        816,
+        -80
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "language": "javaScript",
         "jsCode": "const ids = $input.all().map(i => i.json.update_id);\nreturn [{ json: { offset: String(Math.max(...ids) + 1) } }];"
       }
     },
@@ -138,11 +130,10 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1344,
-        -160
+        1040,
+        -80
       ],
       "parameters": {
-        "resource": "row",
         "operation": "update",
         "dataTableId": {
           "__rl": true,
@@ -154,7 +145,6 @@
           "conditions": [
             {
               "keyName": "name",
-              "condition": "eq",
               "keyValue": "telegram_offset"
             }
           ]
@@ -176,7 +166,8 @@
               "canBeUsedToMatch": false
             }
           ]
-        }
+        },
+        "options": {}
       }
     },
     {
@@ -185,8 +176,8 @@
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.4,
       "position": [
-        1120,
-        160
+        912,
+        -32
       ],
       "parameters": {
         "conditions": {
@@ -228,11 +219,10 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        2240,
-        160
+        2784,
+        -32
       ],
       "parameters": {
-        "mode": "manual",
         "assignments": {
           "assignments": [
             {
@@ -264,11 +254,10 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        2464,
-        160
+        3152,
+        288
       ],
       "parameters": {
-        "source": "database",
         "workflowId": {
           "__rl": true,
           "mode": "id",
@@ -287,8 +276,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2688,
-        160
+        3376,
+        288
       ],
       "parameters": {
         "conditions": {
@@ -321,7 +310,8 @@
             }
           ],
           "combinator": "and"
-        }
+        },
+        "options": {}
       }
     },
     {
@@ -330,8 +320,8 @@
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
       "position": [
-        2912,
-        48
+        3600,
+        192
       ],
       "parameters": {
         "operation": "removeItemsSeenInPreviousExecutions",
@@ -345,12 +335,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3360,
-        -64
+        4112,
+        160
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "language": "javaScript",
         "jsCode": "const items = $input.all();\nconst ndjson = items.map(i => JSON.stringify(i.json)).join('\\n');\nconst metadata = {\n  configuration: {\n    load: {\n      destinationTable: { projectId: 'stan-hunter', datasetId: 'stan_hunter', tableId: 'listings' },\n      sourceFormat: 'NEWLINE_DELIMITED_JSON',\n      writeDisposition: 'WRITE_APPEND',\n      ignoreUnknownValues: true\n    }\n  }\n};\nreturn [{ json: { metadata, ndjson, count: items.length } }];"
       }
     },
@@ -360,8 +348,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        3584,
-        -64
+        4336,
+        160
       ],
       "parameters": {
         "method": "POST",
@@ -369,7 +357,6 @@
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleApi",
         "sendBody": true,
-        "contentType": "json",
         "specifyBody": "json",
         "jsonBody": "={{ $json.metadata }}",
         "options": {
@@ -396,8 +383,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        3808,
-        -64
+        4560,
+        160
       ],
       "parameters": {
         "method": "PUT",
@@ -428,25 +415,23 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2912,
-        304
+        3600,
+        384
       ],
       "parameters": {
-        "resource": "message",
-        "operation": "sendMessage",
         "chatId": "123456789",
         "text": "Nisam našao ponudu za izdavanje u toj poruci ili Claude nije uspeo da je pročita. Pošalji ceo tekst posta ili screenshot (otvori „more“ da se vidi ceo tekst).",
         "additionalFields": {
           "appendAttribution": false
         }
       },
+      "webhookId": "546fdfce-6420-457d-8963-79b2ef2f08fb",
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
-      "onError": "continueRegularOutput",
-      "webhookId": "546fdfce-6420-457d-8963-79b2ef2f08fb"
+      "onError": "continueRegularOutput"
     },
     {
       "id": "f57960da-0ee1-4428-8cae-aab4b5f30a1c",
@@ -454,27 +439,48 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        4704,
-        -64
+        5248,
+        16
       ],
       "parameters": {
-        "resource": "message",
-        "operation": "sendMessage",
         "chatId": "123456789",
         "text": "={{ $json.text }}",
         "additionalFields": {
           "appendAttribution": false,
           "disable_web_page_preview": true,
           "parse_mode": "HTML"
+        },
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⭐ Sačuvaj",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    }
+                  },
+                  {
+                    "text": "🗑 Obriši",
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
         }
       },
+      "webhookId": "401123d4-0702-4706-abbe-771533ded1dd",
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
-      "onError": "continueRegularOutput",
-      "webhookId": "401123d4-0702-4706-abbe-771533ded1dd"
+      "onError": "continueRegularOutput"
     },
     {
       "id": "e127b150-9fd8-447d-a97c-91d4b968fc62",
@@ -482,13 +488,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        896,
-        480
+        960,
+        400
       ],
       "parameters": {
-        "jsCode": "// GetUpdates error output: classify the error. The raw error and input item contain the token, so only this summary is passed on.\nconst raw = $json.error;\nconst e = typeof raw === 'string' ? { message: raw } : (raw ?? {});\nconst d = $json.details ?? {};\nconst fromMessage = String(e.message ?? '').match(/^(\\d{3})\\b/);\nconst status = Number(e.statusCode ?? e.status ?? d.httpCode ?? e.httpCode ?? e.response?.status ?? (fromMessage ? fromMessage[1] : NaN)) || null;\n// No HTTP status = network error (DNS, timeout, offline).\nconst transient = status === null || status >= 500 || status === 429;\nconst description = String(d.body?.description ?? d.description ?? e.error?.description ?? '')\n  .replace(/bot\\d+:[A-Za-z0-9_-]+/g, 'bot***')\n  .slice(0, 200);\nreturn { json: { status, code: typeof e.code === 'string' ? e.code : null, transient, description } };",
-        "language": "javaScript",
-        "mode": "runOnceForEachItem"
+        "mode": "runOnceForEachItem",
+        "jsCode": "// GetUpdates error output: classify the error. The raw error and input item contain the token, so only this summary is passed on.\nconst raw = $json.error;\nconst e = typeof raw === 'string' ? { message: raw } : (raw ?? {});\nconst d = $json.details ?? {};\nconst fromMessage = String(e.message ?? '').match(/^(\\d{3})\\b/);\nconst status = Number(e.statusCode ?? e.status ?? d.httpCode ?? e.httpCode ?? e.response?.status ?? (fromMessage ? fromMessage[1] : NaN)) || null;\n// No HTTP status = network error (DNS, timeout, offline).\nconst transient = status === null || status >= 500 || status === 429;\nconst description = String(d.body?.description ?? d.description ?? e.error?.description ?? '')\n  .replace(/bot\\d+:[A-Za-z0-9_-]+/g, 'bot***')\n  .slice(0, 200);\nreturn { json: { status, code: typeof e.code === 'string' ? e.code : null, transient, description } };"
       }
     },
     {
@@ -497,8 +502,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1120,
-        480
+        1184,
+        400
       ],
       "parameters": {
         "conditions": {
@@ -531,8 +536,8 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1344,
-        400
+        1408,
+        304
       ],
       "parameters": {}
     },
@@ -542,12 +547,11 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        1344,
-        560
+        1408,
+        496
       ],
       "parameters": {
-        "errorMessage": "={{ 'Telegram getUpdates: HTTP ' + ($json.status ?? '?') + ($json.description ? ' ' + $json.description : '') }}",
-        "errorType": "errorMessage"
+        "errorMessage": "={{ 'Telegram getUpdates: HTTP ' + ($json.status ?? '?') + ($json.description ? ' ' + $json.description : '') }}"
       }
     },
     {
@@ -556,8 +560,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1568,
-        300
+        1728,
+        48
       ],
       "parameters": {
         "conditions": {
@@ -590,19 +594,18 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        1568,
-        400
+        1952,
+        208
       ],
       "parameters": {
-        "mode": "each",
-        "options": {
-          "waitForSubWorkflow": true
-        },
-        "source": "database",
         "workflowId": {
           "__rl": true,
           "mode": "id",
           "value": "760lx7aGzDJ3F89b"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
         }
       },
       "onError": "continueRegularOutput"
@@ -613,8 +616,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1792,
-        400
+        2176,
+        208
       ],
       "parameters": {
         "conditions": {
@@ -646,13 +649,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2016,
-        280
+        2400,
+        112
       ],
       "parameters": {
-        "jsCode": "// Telegram query recognised a listing → return the original text in the shape ExtractPost expects.\nreturn { json: { message: { text: $json.original } } };",
-        "language": "javaScript",
-        "mode": "runOnceForEachItem"
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Telegram query recognised a listing → return the original text in the shape ExtractPost expects.\nreturn { json: { message: { text: $json.original } } };"
       }
     },
     {
@@ -661,13 +663,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1344,
-        160
+        1280,
+        -32
       ],
       "parameters": {
-        "jsCode": "// Commands: /oglas <text> → always the FB flow; /top or /pitaj <question> → always a database query; /start, /help and others → help.\n// Without a command, IsShortMessage + Claude decide. The command is stripped from the text.\nconst t = String($json.message?.text ?? '').trim();\nconst m = t.match(/^\\/(\\w+)(?:@\\w+)?\\s*([\\s\\S]*)$/);\nlet force = 'auto';\nlet text = t;\nif (m) {\n  const cmd = m[1].toLowerCase();\n  const rest = m[2].trim();\n  if (cmd === 'oglas') { force = rest ? 'post' : 'help'; text = rest; }\n  else if (cmd === 'top' || cmd === 'pitaj') { force = 'query'; text = rest || 'Daj mi 5 najboljih ponuda iz baze'; }\n  else { force = 'help'; }\n}\nreturn { json: { ...$json, message: { ...$json.message, text }, force } };",
-        "language": "javaScript",
-        "mode": "runOnceForEachItem"
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Commands: /oglas <text> → always the FB flow; /top or /pitaj <question> → always a database query; /favoriti → the saved\n// listings; /start, /help and others → help.\n// Without a command, IsShortMessage + Claude decide. The command is stripped from the text.\nconst t = String($json.message?.text ?? '').trim();\nconst m = t.match(/^\\/(\\w+)(?:@\\w+)?\\s*([\\s\\S]*)$/);\nlet force = 'auto';\nlet text = t;\nif (m) {\n  const cmd = m[1].toLowerCase();\n  const rest = m[2].trim();\n  if (cmd === 'oglas') { force = rest ? 'post' : 'help'; text = rest; }\n  else if (cmd === 'top' || cmd === 'pitaj') { force = 'query'; text = rest || 'Daj mi 5 najboljih ponuda iz baze'; }\n  // 27.11.2026 (Damjan): the saved listings; /favourites and /favorites work too\n  else if (['favoriti', 'favorit', 'favourites', 'favorites', 'fav'].includes(cmd)) { force = 'fav'; }\n  else { force = 'help'; }\n}\nreturn { json: { ...$json, message: { ...$json.message, text }, force } };"
       }
     },
     {
@@ -676,14 +677,10 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        1568,
-        160
+        1504,
+        -64
       ],
       "parameters": {
-        "options": {
-          "fallbackOutput": "extra",
-          "renameFallbackOutput": "bez komande"
-        },
         "rules": {
           "values": [
             {
@@ -707,8 +704,8 @@
                   "version": 2
                 }
               },
-              "outputKey": "oglas",
-              "renameOutput": true
+              "renameOutput": true,
+              "outputKey": "oglas"
             },
             {
               "conditions": {
@@ -731,8 +728,8 @@
                   "version": 2
                 }
               },
-              "outputKey": "upit",
-              "renameOutput": true
+              "renameOutput": true,
+              "outputKey": "upit"
             },
             {
               "conditions": {
@@ -755,10 +752,38 @@
                   "version": 2
                 }
               },
-              "outputKey": "pomoc",
+              "renameOutput": true,
+              "outputKey": "pomoc"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r4",
+                    "leftValue": "={{ $json.force }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "fav"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                }
+              },
+              "outputKey": "favoriti",
               "renameOutput": true
             }
           ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "bez komande"
         }
       }
     },
@@ -768,25 +793,23 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1792,
-        0
+        1728,
+        -288
       ],
       "parameters": {
+        "chatId": "123456789",
+        "text": "🏠 Stan Hunter bot\n\n📸 Screenshot FB objave — Claude pročita sliku i doda oglas u bazu (pre screenshota otvori „more“)\n📸↩️ Screenshot kao ODGOVOR (Reply) na poruku o oglasu — dopuni taj oglas (m², sobe, grejanje, depozit, slike) i preracuna ocenu; zgodno za Halo\n/oglas + tekst — dodaj FB oglas u bazu\n/top + pitanje — najbolji oglasi iz baze (npr. /top dvosobni na Vračaru do 450)\n/top bez pitanja — 5 najboljih ponuda\n/favoriti — sačuvani oglasi\n\nMožeš i bez komande: kratko pitanje ide u bazu, a tekst oglasa u FB tok.",
         "additionalFields": {
           "appendAttribution": false
-        },
-        "chatId": "123456789",
-        "operation": "sendMessage",
-        "resource": "message",
-        "text": "🏠 Stan Hunter bot\n\n📸 Screenshot FB objave — Claude pročita sliku i doda oglas u bazu (pre screenshota otvori „more“)\n/oglas + tekst — dodaj FB oglas u bazu\n/top + pitanje — najbolji oglasi iz baze (npr. /top dvosobni na Vračaru do 450)\n/top bez pitanja — 5 najboljih ponuda\n\nMožeš i bez komande: kratko pitanje ide u bazu, a tekst oglasa u FB tok."
-      },
-      "credentials": {
-        "telegramApi": {
-          "name": "Telegram account"
         }
       },
-      "onError": "continueRegularOutput",
-      "webhookId": "f57e7ccf-1eac-4660-8418-4d8278b186f5"
+      "webhookId": "f57e7ccf-1eac-4660-8418-4d8278b186f5",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "bd8adef4-b515-4350-8610-4cdc6a91cba1",
@@ -794,24 +817,23 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2016,
-        520
+        2400,
+        304
       ],
       "parameters": {
-        "contentType": "json",
-        "jsonBody": "={{ Object.assign({ chat_id: 123456789, text: $json.text || 'Nisam uspeo da odgovorim na upit. Probaj ponovo za minut.', parse_mode: 'HTML', disable_web_page_preview: true }, $json.reply_markup ? { reply_markup: $json.reply_markup } : {}) }}",
         "method": "POST",
-        "options": {
-          "timeout": 20000
-        },
+        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/sendMessage",
         "sendBody": true,
         "specifyBody": "json",
-        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/sendMessage"
+        "jsonBody": "={{ Object.assign({ chat_id: 123456789, text: $json.text || 'Nisam uspeo da odgovorim na upit. Probaj ponovo za minut.', parse_mode: 'HTML', disable_web_page_preview: true }, $json.reply_markup ? { reply_markup: $json.reply_markup } : {}) }}",
+        "options": {
+          "timeout": 20000
+        }
       },
-      "onError": "continueRegularOutput",
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 2000
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "ebe0b2bc-2391-4529-843c-e29f258bdaa1",
@@ -819,8 +841,8 @@
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
       "position": [
-        1120,
-        800
+        816,
+        448
       ],
       "parameters": {
         "conditions": {
@@ -839,10 +861,10 @@
               "id": "b2",
               "leftValue": "={{ $json.callback_query?.data ?? '' }}",
               "operator": {
-                "operation": "startsWith",
-                "type": "string"
+                "type": "string",
+                "operation": "regex"
               },
-              "rightValue": "del:"
+              "rightValue": "^(del|ok|no|fav|unf|x):"
             }
           ],
           "options": {
@@ -857,50 +879,48 @@
     },
     {
       "id": "026ccbdc-1e0d-4fbc-acc0-5f121ab5ea83",
-      "name": "PrepareDelete",
+      "name": "PlanButtons",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1344,
-        800
+        1040,
+        448
       ],
       "parameters": {
-        "jsCode": "// Click on \"❌ N\" under a /top reply: delete that listing from the table and remove the button.\n// The sandbox has no DELETE → the table is recreated without that id (like the nightly Cleanup, which also takes the backup).\nconst cq = $json.callback_query;\nconst id = String(cq.data).slice(4);\nconst ok = /^[A-Za-z0-9_-]{1,60}$/.test(id);\nconst T = '`stan-hunter.stan_hunter.listings`';\nconst query = ok\n  ? `CREATE OR REPLACE TABLE ${T} PARTITION BY DATE(upisano) AS SELECT * FROM ${T} WHERE id != '${id}' QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY upisano DESC) = 1`\n  : 'SELECT 1';\nconst rows = cq.message?.reply_markup?.inline_keyboard ?? [];\nconst keyboard = rows.map(r => r.filter(b => b.callback_data !== cq.data)).filter(r => r.length);\nreturn { json: { ok, id, cq_id: cq.id, chat_id: cq.message?.chat?.id, message_id: cq.message?.message_id, keyboard, request: { query, useLegacySql: false, location: 'EU', timeoutMs: 60000 } } };",
-        "language": "javaScript",
-        "mode": "runOnceForEachItem"
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Telegram intake / PlanButtons: the buttons under listing messages, under /top and under /favoriti (Stan Kupac ODLUKE\n// 2026-11-26 09:45 and 2026-11-27 11:30).\n//   del:<id>  first tap on \"❌ N\" or \"🗑 Obriši\": a row \"✅ Da, obriši · ↩️ Ne\" is added under the message (misclick guard)\n//   ok:<id>   \"Da\": WriteChoices writes the id to listings_hidden. /top and questions no longer show it, but the listing\n//             stays in `listings`, so it never comes back as new. Its button turns into \"🗑 …\" without an action.\n//   no:<id>   \"Ne\": the confirmation row goes away\n//   fav:<id>  \"⭐\": the listing goes to listings_favorites (no confirmation, nothing is deleted); the button turns into \"💛 …\"\n//   unf:<id>  \"💛\" or \"💔\": the listing leaves listings_favorites; the button turns back into \"⭐ …\"\n//   x:        a button that was already used: nothing happens\n// All callbacks of this poll are handled at once, grouped per message and applied in order, so two taps on the same\n// message within one poll do not overwrite each other. BuildEdits applies the steps once WriteChoices is done.\nconst ID = /^[A-Za-z0-9_-]{1,60}$/;\nconst groups = new Map();\nconst hide = [];\nconst fav = new Map(); // id → true (add) / false (remove); the last tap wins\nfor (const { json } of $input.all()) {\n  const cq = json.callback_query;\n  const msg = cq?.message;\n  if (!cq?.id || !msg?.chat?.id || !msg.message_id) continue;\n  const key = `${msg.chat.id}:${msg.message_id}`;\n  if (!groups.has(key)) {\n    groups.set(key, { chat_id: msg.chat.id, message_id: msg.message_id, keyboard: msg.reply_markup?.inline_keyboard ?? [], steps: [] });\n  }\n  const m = String(cq.data ?? '').match(/^(del|ok|no|fav|unf):(.*)$/);\n  const step = m && ID.test(m[2]) ? { cq_id: cq.id, act: m[1], id: m[2] } : { cq_id: cq.id, act: 'x', id: null };\n  groups.get(key).steps.push(step);\n  if (step.act === 'ok' && !hide.includes(step.id)) hide.push(step.id);\n  if (step.act === 'fav' || step.act === 'unf') fav.set(step.id, step.act === 'fav');\n}\n// The sandbox has no INSERT, so each small table is written again (same schema and options as its DDL). Both writes go\n// in one BigQuery script.\n// The ids are only letters, digits, _ and - (ID above), so they can go into the SQL as literals.\nconst T = '`stan-hunter.stan_hunter.listings_hidden`';\nconst list = hide.map(id => `'${id}'`).join(', ');\nconst statements = [];\nif (hide.length) {\n  statements.push(`CREATE OR REPLACE TABLE ${T} (\n  id STRING OPTIONS (description = 'id from stan_hunter.listings'),\n  skriveno TIMESTAMP OPTIONS (description = 'when it was hidden'),\n  razlog STRING OPTIONS (description = 'rucno = the delete button in Telegram')\n)\nPARTITION BY DATE(skriveno)\nOPTIONS (partition_expiration_days = 60, description = 'Stan Hunter: listings hidden from /top and questions by the Telegram delete button (Stan Kupac ODLUKA 2026-11-26 09:45)')\nAS\nSELECT id, skriveno, razlog FROM ${T} WHERE id NOT IN (${list})\nUNION ALL\nSELECT id, CURRENT_TIMESTAMP() AS skriveno, 'rucno' AS razlog FROM UNNEST([${list}]) AS id`);\n}\nconst add = [...fav].filter(([, v]) => v).map(([id]) => id);\nconst remove = [...fav].filter(([, v]) => !v).map(([id]) => id);\nconst arr = ids => (ids.length ? `[${ids.map(id => `'${id}'`).join(', ')}]` : 'ARRAY<STRING>[]');\nconst TF = '`stan-hunter.stan_hunter.listings_favorites`';\nif (fav.size) {\n  // a listing that is already a favourite keeps its first date\n  statements.push(`CREATE OR REPLACE TABLE ${TF} (\n  id STRING OPTIONS (description = 'id from stan_hunter.listings'),\n  dodato TIMESTAMP OPTIONS (description = 'when it was added with the favourites button')\n)\nPARTITION BY DATE(dodato)\nOPTIONS (partition_expiration_days = 60, description = 'Stan Hunter: favourite listings, added and removed with the Telegram buttons, shown by /favoriti (Stan Kupac ODLUKA 2026-11-27 11:30)')\nAS\nWITH pre AS (SELECT id, dodato FROM ${TF})\nSELECT id, dodato FROM pre WHERE id NOT IN UNNEST(${arr(remove)})\nUNION ALL\nSELECT id, CURRENT_TIMESTAMP() AS dodato FROM UNNEST(${arr(add)}) AS id WHERE id NOT IN (SELECT id FROM pre)`);\n}\nconst request = statements.length ? { query: statements.join(';\\n'), useLegacySql: false, location: 'EU', timeoutMs: 60000 } : null;\nreturn [{ json: { hide, fav_add: add, fav_remove: remove, groups: [...groups.values()], request } }];\n"
       }
     },
     {
       "id": "01761c18-7fe0-4827-8001-58aa5ab35656",
-      "name": "DeleteListing",
+      "name": "WriteChoices",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1568,
-        800
+        1792,
+        704
       ],
       "parameters": {
-        "authentication": "predefinedCredentialType",
-        "contentType": "json",
-        "jsonBody": "={{ $json.request }}",
         "method": "POST",
+        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries",
+        "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleApi",
-        "options": {
-          "timeout": 90000
-        },
         "sendBody": true,
         "specifyBody": "json",
-        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries"
+        "jsonBody": "={{ $json.request }}",
+        "options": {
+          "timeout": 90000
+        }
       },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
       "credentials": {
         "googleApi": {
           "name": "Google Service Account account"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "90921228-9f6c-467e-9494-e7b59e19b2a6",
@@ -908,41 +928,39 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1792,
+        2240,
         800
       ],
       "parameters": {
-        "contentType": "json",
-        "jsonBody": "={{ { callback_query_id: $('PrepareDelete').item.json.cq_id, text: ($json.error || !$('PrepareDelete').item.json.ok) ? 'Greška pri brisanju, probaj ponovo' : '🗑 Obrisano iz baze' } }}",
         "method": "POST",
-        "options": {
-          "timeout": 15000
-        },
+        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/answerCallbackQuery",
         "sendBody": true,
         "specifyBody": "json",
-        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/answerCallbackQuery"
+        "jsonBody": "={{ { callback_query_id: $json.cq_id, text: $json.text } }}",
+        "options": {
+          "timeout": 15000
+        }
       },
       "onError": "continueRegularOutput"
     },
     {
       "id": "fbe341f7-68d4-4bd9-ba23-2550be8fab04",
-      "name": "RemoveButton",
+      "name": "EditButtons",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2016,
+        2688,
         800
       ],
       "parameters": {
-        "contentType": "json",
-        "jsonBody": "={{ { chat_id: $('PrepareDelete').item.json.chat_id, message_id: $('PrepareDelete').item.json.message_id, reply_markup: { inline_keyboard: $('PrepareDelete').item.json.keyboard } } }}",
         "method": "POST",
-        "options": {
-          "timeout": 15000
-        },
+        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/editMessageReplyMarkup",
         "sendBody": true,
         "specifyBody": "json",
-        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/editMessageReplyMarkup"
+        "jsonBody": "={{ { chat_id: $json.chat_id, message_id: $json.message_id, reply_markup: $json.reply_markup } }}",
+        "options": {
+          "timeout": 15000
+        }
       },
       "onError": "continueRegularOutput"
     },
@@ -952,8 +970,8 @@
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
       "position": [
-        1120,
-        1040
+        2688,
+        592
       ],
       "parameters": {
         "conditions": {
@@ -986,13 +1004,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1344,
-        1040
+        2912,
+        592
       ],
       "parameters": {
-        "jsCode": "// Screenshot of an FB post: Telegram sends several sizes of the same photo → take the largest (last in the array).\n// An image sent as a file (uncompressed) arrives as a document with an image/* type.\nconst m = $json.message;\nconst photo = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1] : null;\nconst file = photo ?? m.document;\nreturn { json: { file_id: file.file_id, file_unique_id: file.file_unique_id, caption: String(m.caption ?? '').slice(0, 1000) } };",
-        "language": "javaScript",
-        "mode": "runOnceForEachItem"
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Screenshot: Telegram sends several sizes of the same photo → take the largest (last in the array).\n// An image sent as a file (uncompressed) arrives as a document with an image/* type.\n// 5.12.2026 (Damjan): a photo sent as a REPLY to one of the bot's listing messages fills in that listing (Halo from the phone).\n// The listing id comes from that message's buttons (fav:/unf:/del:<id>); exactly one id → enrich, otherwise the FB flow as before.\nconst m = $json.message;\nconst photo = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1] : null;\nconst file = photo ?? m.document;\nconst kb = m.reply_to_message?.reply_markup?.inline_keyboard ?? [];\nconst ids = [...new Set(kb.flat().map(b => (String(b.callback_data ?? '').match(/^(?:fav|unf|del|ok|no):([A-Za-z0-9_-]{1,60})$/) || [])[1]).filter(Boolean))];\nreturn { json: { file_id: file.file_id, file_unique_id: file.file_unique_id, caption: String(m.caption ?? '').slice(0, 1000), target_id: ids.length === 1 ? ids[0] : null, message_id: m.message_id } };"
       }
     },
     {
@@ -1001,14 +1018,12 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1568,
-        1040
+        3136,
+        592
       ],
       "parameters": {
-        "method": "GET",
-        "options": {
-          "timeout": 20000
-        },
+        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/getFile",
+        "sendQuery": true,
         "queryParameters": {
           "parameters": [
             {
@@ -1017,9 +1032,9 @@
             }
           ]
         },
-        "sendQuery": true,
-        "specifyQuery": "keypair",
-        "url": "=https://api.telegram.org/bot{{ $('PrepareRequest').first().json.token }}/getFile"
+        "options": {
+          "timeout": 20000
+        }
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -1031,21 +1046,19 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1792,
-        1040
+        3360,
+        592
       ],
       "parameters": {
-        "method": "GET",
+        "url": "=https://api.telegram.org/file/bot{{ $('PrepareRequest').first().json.token }}/{{ $json.result.file_path }}",
         "options": {
           "response": {
             "response": {
-              "outputPropertyName": "data",
               "responseFormat": "file"
             }
           },
           "timeout": 30000
-        },
-        "url": "=https://api.telegram.org/file/bot{{ $('PrepareRequest').first().json.token }}/{{ $json.result.file_path }}"
+        }
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -1057,13 +1070,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2016,
-        1040
+        3584,
+        592
       ],
       "parameters": {
-        "jsCode": "// Input for `FB post to listing`: image = true + the binary image in the data field.\n// Telegram returns the file as application/octet-stream, but Claude only accepts image/jpeg|png|gif|webp → the type is set from the extension.\n// The `directory` field holds a URL with the bot token → removed so the token never reaches the sub-workflow or its executions.\nconst b = { ...$input.item.binary.data };\nconst ext = String(b.fileExtension || b.fileName?.split('.').pop() || 'jpg').toLowerCase();\nconst TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };\nb.mimeType = TYPES[ext] || 'image/jpeg';\ndelete b.directory;\nb.fileName = 'screenshot.' + (TYPES[ext] ? ext : 'jpg');\nreturn { json: { text: $('PreparePhoto').item.json.caption, url: '', grupa: 'fb', image: true }, binary: { data: b } };",
-        "language": "javaScript",
-        "mode": "runOnceForEachItem"
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Input for `FB post to listing` or `Enrich - listing from screenshot`: the binary image in the data field.\n// Telegram returns the file as application/octet-stream, but Claude only accepts image/jpeg|png|gif|webp → the type is set from the extension.\n// The `directory` field holds a URL with the bot token → removed so the token never reaches the sub-workflow or its executions.\nconst b = { ...$input.item.binary.data };\nconst ext = String(b.fileExtension || b.fileName?.split('.').pop() || 'jpg').toLowerCase();\nconst TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };\nb.mimeType = TYPES[ext] || 'image/jpeg';\ndelete b.directory;\nb.fileName = 'screenshot.' + (TYPES[ext] ? ext : 'jpg');\nconst pp = $('PreparePhoto').item.json;\nreturn { json: { text: pp.caption, url: '', grupa: 'fb', image: true, target_id: pp.target_id, message_id: pp.message_id }, binary: { data: b } };"
       }
     },
     {
@@ -1072,8 +1084,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3136,
-        48
+        3824,
+        192
       ],
       "parameters": {
         "conditions": {
@@ -1106,35 +1118,14 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        4032,
-        -64
+        4576,
+        16
       ],
       "parameters": {
+        "url": "=https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/jobs/{{ $json.jobReference.jobId }}",
         "authentication": "predefinedCredentialType",
-        "method": "GET",
         "nodeCredentialType": "googleApi",
-        "options": {
-          "pagination": {
-            "pagination": {
-              "completeExpression": "={{ $response.body.status?.state === 'DONE' }}",
-              "limitPagesFetched": true,
-              "maxRequests": 10,
-              "paginationCompleteWhen": "other",
-              "paginationMode": "updateAParameterInEachRequest",
-              "parameters": {
-                "parameters": [
-                  {
-                    "name": "poll",
-                    "type": "qs",
-                    "value": "={{ $pageCount }}"
-                  }
-                ]
-              },
-              "requestInterval": 2000
-            }
-          },
-          "timeout": 20000
-        },
+        "sendQuery": true,
         "queryParameters": {
           "parameters": [
             {
@@ -1143,9 +1134,26 @@
             }
           ]
         },
-        "sendQuery": true,
-        "specifyQuery": "keypair",
-        "url": "=https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/jobs/{{ $json.jobReference.jobId }}"
+        "options": {
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "poll",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.status?.state === 'DONE' }}",
+              "limitPagesFetched": true,
+              "maxRequests": 10,
+              "requestInterval": 2000
+            }
+          },
+          "timeout": 20000
+        }
       },
       "credentials": {
         "googleApi": {
@@ -1160,21 +1168,157 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        4256,
-        -64
+        4800,
+        16
       ],
       "parameters": {
-        "authentication": "predefinedCredentialType",
-        "contentType": "json",
-        "jsonBody": "={{ { query: 'SELECT id, ocena, lok FROM `stan-hunter.stan_hunter.listings_scored` WHERE id IN UNNEST(@ids)', useLegacySql: false, location: 'EU', timeoutMs: 30000, parameterMode: 'NAMED', queryParameters: [{ name: 'ids', parameterType: { type: 'ARRAY', arrayType: { type: 'STRING' } }, parameterValue: { arrayValues: ($('IsNewFlat').all().map(i => i.json.id).filter(Boolean).length ? $('IsNewFlat').all().map(i => i.json.id).filter(Boolean) : ['-']).map(v => ({ value: v })) } }] } }}",
         "method": "POST",
+        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries",
+        "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleApi",
-        "options": {
-          "timeout": 45000
-        },
         "sendBody": true,
         "specifyBody": "json",
-        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries"
+        "jsonBody": "={{ { query: 'SELECT id, ocena, lok FROM `stan-hunter.stan_hunter.listings_scored` WHERE id IN UNNEST(@ids)', useLegacySql: false, location: 'EU', timeoutMs: 30000, parameterMode: 'NAMED', queryParameters: [{ name: 'ids', parameterType: { type: 'ARRAY', arrayType: { type: 'STRING' } }, parameterValue: { arrayValues: ($('IsNewFlat').all().map(i => i.json.id).filter(Boolean).length ? $('IsNewFlat').all().map(i => i.json.id).filter(Boolean) : ['-']).map(v => ({ value: v })) } }] } }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a2625e13-32bc-4c02-a58f-32080f5d9da0",
+      "name": "BuildFbReply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5024,
+        16
+      ],
+      "parameters": {
+        "jsCode": "// One reply per FB listing that was loaded: extracted fields + the 0–100 score from the view listings_scored (same formula as everywhere else).\n// The score exists only after the load job is DONE (WaitForFbLoad); if the load failed, the reply says so instead of a score.\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst load = $('WaitForFbLoad').all().at(-1)?.json ?? {};\nconst loadErr = load.status?.errorResult ? String(load.status.errorResult.message ?? load.status.errorResult.reason ?? 'greška').slice(0, 200)\n  : load.status?.state !== 'DONE' ? 'upis nije potvrđen (BigQuery nije odgovorio)' : null;\nconst r = $input.first()?.json ?? {};\nconst fields = (r.schema?.fields || []).map(f => f.name);\nconst scores = {};\nfor (const row of r.rows || []) {\n  const o = Object.fromEntries(row.f.map((c, i) => [fields[i], c.v]));\n  scores[o.id] = { ocena: o.ocena === null ? null : Math.round(Number(o.ocena)), lok: o.lok === null ? null : Number(o.lok) };\n}\nreturn $('IsNewFlat').all().map(({ json: j }) => {\n  const s = scores[j.id] || {};\n  const lines = [\n    `✅ <b>Dodato:</b> ${esc(j.naslov)}`,\n    `🏠 ${j.cena ?? '?'} € · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba`,\n    s.ocena !== null && s.ocena !== undefined ? `⭐ <b>${s.ocena}</b>/100` : null,\n    `📍 ${esc(j.naselje || '?')}, ${esc(j.opstina || '?')}${s.lok ? ` (lokacija ${s.lok}/5)` : ''}`,\n    j.kvalitet !== null && j.kvalitet !== undefined ? `📸 Slike: ${j.kvalitet}/5${j.kvalitet_opis ? ' – ' + esc(j.kvalitet_opis) : ''}` : null,\n    `🐾 Ljubimci: ${esc(j.kucni_ljubimci)} · 💶 Depozit: ${j.depozit_eur ?? '?'} €`,\n    `💼 Provizija: ${esc(j.provizija ?? 'nije navedena')} · Režije: ${j.rezije_eur ?? '?'} €`,\n    `⚠️ ${j.sumnjiv_oglas ? esc(j.sumnjiv_razlog || 'proveri oglas') : 'ništa sumnjivo'}`,\n    `🎯 Prolazi filter: ${j.prosao_filter ? 'da' : 'ne'}`,\n    j.dup_id && j.dup_isti === false ? `🔎 Sličan oglas na ${esc(j.dup_izvor)}, ali nije isti stan: ${esc(j.dup_razlog || '')}` : null,\n    j.dup_id && j.dup_isti === null ? `🔎 Možda isti stan kao <a href=\"${esc(j.dup_url)}\">${esc(j.dup_izvor)} oglas</a> (nisam mogao da uporedim slike)` : null,\n    loadErr ? `❗ Upis u bazu nije uspeo: ${esc(loadErr)}` : null\n  ].filter(Boolean);\n  // id: for the 🗑 Obriši button under the reply (ODLUKA 2026-11-26 09:45)\n  return { json: { text: lines.join('\\n'), id: j.id } };\n});"
+      }
+    },
+    {
+      "id": "dfaa72d0-9bc1-4eaa-a76a-f62fbc71bc67",
+      "name": "ReplyKnownFlat",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4208,
+        208
+      ],
+      "parameters": {
+        "chatId": "123456789",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; return `ℹ️ <b>Ovaj stan već imamo</b> (${esc(j.dup_izvor)}), nije dodat ponovo\\n🏠 ${j.cena ?? '?'} € · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba` + (j.dup_ocena !== null && j.dup_ocena !== undefined ? `\\n⭐ <b>${Math.round(j.dup_ocena)}</b>/100` : '') + `\\n📍 ${esc(j.naselje || '?')}, ${esc(j.opstina || '?')}${j.dup_lok ? ` (lokacija ${j.dup_lok}/5)` : ''}` + (j.dup_kvalitet !== null && j.dup_kvalitet !== undefined ? `\\n📸 Slike: ${j.dup_kvalitet}/5${j.dup_kvalitet_opis ? ' – ' + esc(j.dup_kvalitet_opis) : ''}` : '') + (j.dup_razlog ? `\\n🤖 ${esc(j.dup_razlog)}` : '') + `\\n🔗 <a href=\"${esc(j.dup_url)}\">Otvori oglas</a>`; })() }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "webhookId": "c18f5eb6-be56-4107-b993-7cba2a62e098",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9392f32c-b111-467c-a466-e1928b12d1ca",
+      "name": "AnyWrite",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        800
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "h1",
+              "leftValue": "={{ !!$json.request }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2a228191-49f2-41a2-bf64-dc670ad6e03e",
+      "name": "BuildEdits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        800
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Telegram intake / BuildEdits: applies the PlanButtons steps to each message keyboard, now that it is known whether\n// WriteChoices worked. One item per message: the new keyboard (changed = whether it differs) and the answer to the\n// last tap on that message. If writing failed, the keyboard stays as it was, so the button can simply be tapped again.\nconst plan = $('PlanButtons').first().json;\nlet hidOk = true;\nif (plan.request) {\n  let r = null;\n  try { r = $('WriteChoices').first().json; } catch (e) { r = null; }\n  hidOk = !!r && !r.error && r.jobComplete === true && !(Array.isArray(r.errors) && r.errors.length);\n}\nconst isAsk = (row, id) => row.some(b => b.callback_data === `ok:${id}` || b.callback_data === `no:${id}`);\nconst hasDel = (kb, id) => kb.some(row => row.some(b => b.callback_data === `del:${id}`));\n// \"❌ 3\" under /top → \"3\"; \"🗑 Obriši\" under a single listing → \"\"\nconst num = (kb, id) => {\n  for (const row of kb) for (const b of row) {\n    if (b.callback_data === `del:${id}`) return (String(b.text ?? '').match(/(\\d+)\\s*$/) || [, ''])[1];\n  }\n  return '';\n};\n// a favourites button keeps its number: \"⭐ 3\" ↔ \"💛 3\"; under a single listing \"⭐ Sačuvaj\" ↔ \"💛 Sačuvano\"\nconst btnNum = (kb, data) => {\n  for (const row of kb) for (const b of row) {\n    if (b.callback_data === data) return (String(b.text ?? '').match(/(\\d+)\\s*$/) || [, ''])[1];\n  }\n  return null;\n};\nconst swap = (kb, data, nb) => kb.map(row => row.map(b => (b.callback_data === data ? nb : b)));\nconst ANSWER = {\n  del: 'Potvrdi ispod poruke: ✅ Da ili ↩️ Ne',\n  ok: '🗑 Obrisano',\n  okErr: 'Greška pri brisanju, probaj ponovo',\n  no: 'U redu, oglas ostaje',\n  x: 'Već obrisano',\n  fav: '⭐ Sačuvano u favorite',\n  unf: '💔 Uklonjeno iz favorita',\n  favErr: 'Greška, probaj ponovo',\n};\nreturn plan.groups.map(g => {\n  let kb = g.keyboard.map(row => row.map(b => ({ ...b })));\n  let text = ANSWER.x;\n  for (const { act, id } of g.steps) {\n    if (act === 'del') {\n      if (hasDel(kb, id) && !kb.some(row => isAsk(row, id))) {\n        const n = num(kb, id);\n        kb = [...kb, [{ text: `✅ Da, obriši${n ? ' ' + n : ''}`, callback_data: `ok:${id}` }, { text: '↩️ Ne', callback_data: `no:${id}` }]];\n      }\n      text = ANSWER.del;\n    } else if (act === 'ok') {\n      if (hidOk) {\n        const n = num(kb, id);\n        kb = kb.filter(row => !isAsk(row, id))\n          .map(row => row.map(b => (b.callback_data === `del:${id}` ? { text: n ? `🗑 ${n}` : '🗑 Obrisano', callback_data: 'x:' } : b)));\n        text = ANSWER.ok;\n      } else {\n        text = ANSWER.okErr;\n      }\n    } else if (act === 'fav' || act === 'unf') {\n      if (hidOk) {\n        const from = `${act}:${id}`;\n        const n = btnNum(kb, from);\n        if (n !== null) {\n          kb = swap(kb, from, act === 'fav'\n            ? { text: n ? `💛 ${n}` : '💛 Sačuvano', callback_data: `unf:${id}` }\n            : { text: n ? `⭐ ${n}` : '⭐ Sačuvaj', callback_data: `fav:${id}` });\n        }\n        text = ANSWER[act];\n      } else {\n        text = ANSWER.favErr;\n      }\n    } else if (act === 'no') {\n      kb = kb.filter(row => !isAsk(row, id));\n      text = ANSWER.no;\n    } else {\n      text = ANSWER.x;\n    }\n  }\n  const changed = JSON.stringify(kb) !== JSON.stringify(g.keyboard);\n  return { json: { chat_id: g.chat_id, message_id: g.message_id, changed, reply_markup: { inline_keyboard: kb }, cq_id: g.steps.at(-1).cq_id, text } };\n});\n"
+      }
+    },
+    {
+      "id": "a664887a-707b-475a-a34f-11c6b272c2e6",
+      "name": "PickEdits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        800
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Telegram intake / PickEdits: only the keyboards that changed are sent to Telegram (an edit without a change is an error there).\nreturn $('BuildEdits').all().filter(i => i.json.changed).map(i => ({ json: i.json }));\n"
+      }
+    },
+    {
+      "id": "9c5fa7e7-9063-4132-91a6-cafdfb2b27a8",
+      "name": "GetFavorites",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1792,
+        1280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { query: \"SELECT f.id, FORMAT_TIMESTAMP('%d.%m.', f.dodato, 'Europe/Belgrade') AS sacuvano, l.izvor, l.url, l.naslov, l.cena, l.m2, l.sobe, l.opstina, l.naselje, s.ocena, s.lok, s.kvalitet, s.neprovereno_dana, i.razlog AS neaktivan, h.id IS NOT NULL AS sakriven, COUNT(*) OVER () AS ukupno FROM `stan-hunter.stan_hunter.listings_favorites` f LEFT JOIN (SELECT * FROM `stan-hunter.stan_hunter.listings` WHERE id IS NOT NULL QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY upisano DESC) = 1) l ON l.id = f.id LEFT JOIN `stan-hunter.stan_hunter.listings_scored` s ON s.id = f.id LEFT JOIN `stan-hunter.stan_hunter.listings_inactive` i ON i.id = f.id LEFT JOIN (SELECT DISTINCT id FROM `stan-hunter.stan_hunter.listings_hidden`) h ON h.id = f.id ORDER BY f.dodato DESC LIMIT 12\", useLegacySql: false, location: 'EU', timeoutMs: 20000 } }}",
+        "options": {
+          "timeout": 30000
+        }
       },
       "credentials": {
         "googleApi": {
@@ -1185,51 +1329,79 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 2000,
-      "alwaysOutputData": true,
       "executeOnce": true
     },
     {
-      "id": "a2625e13-32bc-4c02-a58f-32080f5d9da0",
-      "name": "BuildFbReply",
+      "id": "4d297dec-9625-4e98-be35-dfcd3d20af12",
+      "name": "FormatFavorites",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4480,
-        -64
+        2016,
+        1280
       ],
       "parameters": {
-        "jsCode": "// One reply per FB listing that was loaded: extracted fields + the 0–100 score from the view listings_scored (same formula as everywhere else).\n// The score exists only after the load job is DONE (WaitForFbLoad); if the load failed, the reply says so instead of a score.\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst load = $('WaitForFbLoad').all().at(-1)?.json ?? {};\nconst loadErr = load.status?.errorResult ? String(load.status.errorResult.message ?? load.status.errorResult.reason ?? 'greška').slice(0, 200)\n  : load.status?.state !== 'DONE' ? 'upis nije potvrđen (BigQuery nije odgovorio)' : null;\nconst r = $input.first()?.json ?? {};\nconst fields = (r.schema?.fields || []).map(f => f.name);\nconst scores = {};\nfor (const row of r.rows || []) {\n  const o = Object.fromEntries(row.f.map((c, i) => [fields[i], c.v]));\n  scores[o.id] = { ocena: o.ocena === null ? null : Math.round(Number(o.ocena)), lok: o.lok === null ? null : Number(o.lok) };\n}\nreturn $('IsNewFlat').all().map(({ json: j }) => {\n  const s = scores[j.id] || {};\n  const lines = [\n    `✅ <b>Dodato:</b> ${esc(j.naslov)}`,\n    `🏠 ${j.cena ?? '?'} € · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba`,\n    s.ocena !== null && s.ocena !== undefined ? `⭐ <b>${s.ocena}</b>/100` : null,\n    `📍 ${esc(j.naselje || '?')}, ${esc(j.opstina || '?')}${s.lok ? ` (lokacija ${s.lok}/5)` : ''}`,\n    j.kvalitet !== null && j.kvalitet !== undefined ? `📸 Slike: ${j.kvalitet}/5${j.kvalitet_opis ? ' – ' + esc(j.kvalitet_opis) : ''}` : null,\n    `🐾 Ljubimci: ${esc(j.kucni_ljubimci)} · 💶 Depozit: ${j.depozit_eur ?? '?'} €`,\n    `💼 Provizija: ${esc(j.provizija ?? 'nije navedena')} · Režije: ${j.rezije_eur ?? '?'} €`,\n    `⚠️ ${j.sumnjiv_oglas ? esc(j.sumnjiv_razlog || 'proveri oglas') : 'ništa sumnjivo'}`,\n    `🎯 Prolazi filter: ${j.prosao_filter ? 'da' : 'ne'}`,\n    j.dup_id && j.dup_isti === false ? `🔎 Sličan oglas na ${esc(j.dup_izvor)}, ali nije isti stan: ${esc(j.dup_razlog || '')}` : null,\n    j.dup_id && j.dup_isti === null ? `🔎 Možda isti stan kao <a href=\"${esc(j.dup_url)}\">${esc(j.dup_izvor)} oglas</a> (nisam mogao da uporedim slike)` : null,\n    loadErr ? `❗ Upis u bazu nije uspeo: ${esc(loadErr)}` : null\n  ].filter(Boolean);\n  return { json: { text: lines.join('\\n') } };\n});",
+        "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "mode": "runOnceForAllItems"
+        "jsCode": "// Telegram intake / FormatFavorites: the reply to /favoriti (Stan Kupac ODLUKA 2026-11-27 11:30). The saved listings, newest\n// first, at most 12, each with whether it is still active. Buttons \"💔 N\" remove a listing from the favourites\n// (PlanButtons, unf:); after that the button turns into \"⭐ N\", so a misclick can be undone.\nconst r = $input.first()?.json ?? {};\nif (r.error) return [{ json: { text: 'Nisam uspeo da pročitam favorite. Probaj ponovo za minut.' } }];\nconst fields = (r.schema?.fields || []).map(f => f.name);\nconst types = (r.schema?.fields || []).map(f => f.type);\nconst NUM = ['INTEGER', 'INT64', 'FLOAT', 'FLOAT64', 'NUMERIC'];\nconst conv = (v, t) => (v === null || v === undefined ? null : NUM.includes(t) ? Number(v) : (t === 'BOOLEAN' || t === 'BOOL') ? v === 'true' : v);\nconst rows = (r.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], conv(c.v, types[i])])));\nif (!rows.length) {\n  return [{ json: { text: '⭐ Još nemaš favorite.\\nKlikni ⭐ ispod oglasa ili ispod /top da ga sačuvaš.' } }];\n}\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst v = (n, suf = '') => (n === null || n === undefined || n === '' ? '?' : `${n}${suf}`);\nconst WHY = { 404: 'obrisan sa sajta', star_30d: 'stariji od 30 dana', nema_u_pretrazi: 'nema ga više u pretrazi' };\nconst why = s => WHY[s] ?? (String(s).startsWith('status_') ? 'sakriven na sajtu' : String(s));\nconst lines = rows.map((k, i) => {\n  const mesto = esc([k.naselje, k.opstina].filter(Boolean).join(', ') || k.naslov || k.id);\n  const cena = `💶 <b>${v(k.cena, ' €')}</b> · ${v(k.m2, ' m²')} · ${v(k.sobe)} sobe`;\n  const info = [\n    k.ocena !== null && k.ocena !== undefined ? `⭐ ${k.ocena}/100 (lokacija ${k.lok}/5)` : null,\n    k.kvalitet !== null && k.kvalitet !== undefined ? `📸 ${k.kvalitet}/5` : null,\n    k.sacuvano ? `sačuvan ${esc(k.sacuvano)}` : null,\n    Number(k.neprovereno_dana) >= 10 ? `⚠️ neprovereno, ${Number(k.neprovereno_dana)} dana` : null,\n    k.sakriven ? '🙈 sakriven iz /top' : null,\n    k.izvor ? esc(k.izvor) : null,\n  ].filter(Boolean).join(' · ');\n  const stanje = k.neaktivan ? `\\n🔴 više nije aktivan (${esc(why(k.neaktivan))})` : '';\n  const link = k.url ? `<a href=\"${esc(k.url)}\">Otvori oglas</a>` : '(bez linka)';\n  return `<b>${i + 1}) ${mesto}</b>\\n${cena}\\n${info}${stanje}\\n${link}`;\n});\nconst total = Number(rows[0].ukupno) || rows.length;\nconst buttons = rows.map((k, i) => ({ text: `💔 ${i + 1}`, callback_data: `unf:${k.id}` }))\n  .filter(b => /^unf:[A-Za-z0-9_-]{1,60}$/.test(b.callback_data));\nconst keyboard = [];\nfor (let i = 0; i < buttons.length; i += 6) keyboard.push(buttons.slice(i, i + 6));\nconst head = `⭐ <b>Favoriti (${total})</b>` + (total > rows.length ? ` · prikazano ${rows.length} najnovijih` : ' · najnoviji prvi');\nreturn [{ json: { text: `${head}\\n\\n${lines.join('\\n\\n')}\\n\\n<i>💔 N = ukloni iz favorita</i>`, reply_markup: keyboard.length ? { inline_keyboard: keyboard } : null } }];\n"
       }
     },
     {
-      "id": "dfaa72d0-9bc1-4eaa-a76a-f62fbc71bc67",
-      "name": "ReplyKnownFlat",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "id": "b05500d5-6bb8-41c4-981b-51309bab6b26",
+      "name": "IsListingReply",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
-        3360,
-        160
+        3808,
+        592
       ],
       "parameters": {
-        "additionalFields": {
-          "appendAttribution": false,
-          "disable_web_page_preview": true,
-          "parse_mode": "HTML"
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "lr1",
+              "leftValue": "={{ !!$json.target_id }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
         },
-        "chatId": "123456789",
-        "operation": "sendMessage",
-        "resource": "message",
-        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; return `ℹ️ <b>Ovaj stan već imamo</b> (${esc(j.dup_izvor)}), nije dodat ponovo\\n🏠 ${j.cena ?? '?'} € · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba` + (j.dup_ocena !== null && j.dup_ocena !== undefined ? `\\n⭐ <b>${Math.round(j.dup_ocena)}</b>/100` : '') + `\\n📍 ${esc(j.naselje || '?')}, ${esc(j.opstina || '?')}${j.dup_lok ? ` (lokacija ${j.dup_lok}/5)` : ''}` + (j.dup_kvalitet !== null && j.dup_kvalitet !== undefined ? `\\n📸 Slike: ${j.dup_kvalitet}/5${j.dup_kvalitet_opis ? ' – ' + esc(j.dup_kvalitet_opis) : ''}` : '') + (j.dup_razlog ? `\\n🤖 ${esc(j.dup_razlog)}` : '') + `\\n🔗 <a href=\"${esc(j.dup_url)}\">Otvori oglas</a>`; })() }}"
-      },
-      "credentials": {
-        "telegramApi": {
-          "name": "Telegram account"
+        "options": {}
+      }
+    },
+    {
+      "id": "14b91c41-feba-447f-b8c5-cb126b49062f",
+      "name": "RunEnrichFromShot",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        4032,
+        512
+      ],
+      "parameters": {
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "HNoM7DfxnPD92Qx0"
         }
       },
-      "onError": "continueRegularOutput",
-      "webhookId": "c18f5eb6-be56-4107-b993-7cba2a62e098"
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -1517,6 +1689,13 @@
         ],
         [
           {
+            "node": "GetFavorites",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "IsShortMessage",
             "type": "main",
             "index": 0
@@ -1528,40 +1707,7 @@
       "main": [
         [
           {
-            "node": "PrepareDelete",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "PrepareDelete": {
-      "main": [
-        [
-          {
-            "node": "DeleteListing",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "DeleteListing": {
-      "main": [
-        [
-          {
-            "node": "AnswerButton",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "AnswerButton": {
-      "main": [
-        [
-          {
-            "node": "RemoveButton",
+            "node": "PlanButtons",
             "type": "main",
             "index": 0
           }
@@ -1606,17 +1752,6 @@
         [
           {
             "node": "ScreenshotInput",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "ScreenshotInput": {
-      "main": [
-        [
-          {
-            "node": "RunFbExtraction",
             "type": "main",
             "index": 0
           }
@@ -1695,6 +1830,130 @@
           }
         ]
       ]
+    },
+    "PlanButtons": {
+      "main": [
+        [
+          {
+            "node": "AnyWrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildEdits": {
+      "main": [
+        [
+          {
+            "node": "AnswerButton",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AnswerButton": {
+      "main": [
+        [
+          {
+            "node": "PickEdits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PickEdits": {
+      "main": [
+        [
+          {
+            "node": "EditButtons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AnyWrite": {
+      "main": [
+        [
+          {
+            "node": "WriteChoices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "BuildEdits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WriteChoices": {
+      "main": [
+        [
+          {
+            "node": "BuildEdits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetFavorites": {
+      "main": [
+        [
+          {
+            "node": "FormatFavorites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FormatFavorites": {
+      "main": [
+        [
+          {
+            "node": "ReplyQuery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ScreenshotInput": {
+      "main": [
+        [
+          {
+            "node": "IsListingReply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsListingReply": {
+      "main": [
+        [
+          {
+            "node": "RunEnrichFromShot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RunFbExtraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1703,7 +1962,8 @@
     "timezone": "Europe/Belgrade",
     "saveManualExecutions": false,
     "saveDataSuccessExecution": "none",
-    "errorWorkflow": "UTOIDEVnd1km2Fjp"
+    "errorWorkflow": "UTOIDEVnd1km2Fjp",
+    "binaryMode": "separate"
   },
   "meta": {
     "aiBuilderAssisted": true,
@@ -1745,19 +2005,64 @@
       "description": "Token and offset from the data table, getUpdates, one item per update. Telegram 5xx/429/network → skip; other errors → Error alerts"
     },
     {
-      "id": "71347156-31e6-4a67-aeef-51cb805a9a0e",
+      "id": "bfec451c-a3f6-499d-bd4d-ad72816a454a",
+      "name": "Score and reply",
+      "nodeIds": [
+        "f68b5928-532b-4136-b9ba-d49c78ee55f0",
+        "76616d38-d630-45d6-84c7-6774b99fbe81",
+        "a2625e13-32bc-4c02-a58f-32080f5d9da0",
+        "f57960da-0ee1-4428-8cae-aab4b5f30a1c"
+      ],
+      "description": "Wait for the load job, read the 0–100 score from listings_scored, reply with a summary"
+    },
+    {
+      "id": "80b60eaf-f297-4ca0-a839-0b6d5282d129",
+      "name": "Facebook post to listing (Claude)",
+      "nodeIds": [
+        "3895c0bc-b6d5-4a06-b2bc-27351b27845b",
+        "691e7100-a46a-46ab-baf9-8b9d85acbfc0",
+        "e578d3db-74f7-4a09-b578-feb02484194a",
+        "ee09cda2-7946-4922-abe2-c1958b6ce039",
+        "aac35a89-3ba1-4d6a-aa7d-2b7be7307cb0"
+      ],
+      "description": "Claude turns post text or a screenshot into a listing; not a rental offer → reply; then: new flat or already in BigQuery?"
+    },
+    {
+      "id": "1c0263c6-d8fb-48d0-91dd-a36dbf089a8a",
       "name": "Delete button",
       "nodeIds": [
         "ebe0b2bc-2391-4529-843c-e29f258bdaa1",
         "026ccbdc-1e0d-4fbc-acc0-5f121ab5ea83",
+        "9392f32c-b111-467c-a466-e1928b12d1ca",
         "01761c18-7fe0-4827-8001-58aa5ab35656",
+        "2a228191-49f2-41a2-bf64-dc670ad6e03e",
         "90921228-9f6c-467e-9494-e7b59e19b2a6",
+        "a664887a-707b-475a-a34f-11c6b272c2e6",
         "fbe341f7-68d4-4bd9-ba23-2550be8fab04"
       ],
-      "description": "Click on ❌ N under /top → listing is deleted from BigQuery, the button disappears"
+      "description": "Buttons under /top and listing messages: first tap asks for confirmation, Da hides the listing in listings_hidden"
     },
     {
-      "id": "7ff3db5c-8897-436e-89e0-9bfcf52e3bf4",
+      "id": "88a124e3-34d9-4ca1-a7cb-8edb829a78d1",
+      "name": "Text messages",
+      "nodeIds": [
+        "f6565352-8710-4186-bb96-14e944c02ec7",
+        "18eae468-a7ea-4a2e-9f90-2df13a4b93f3",
+        "7a199628-6a50-4801-886b-640075a5d92b",
+        "1a74dd1b-7e57-44bd-a62e-e36d80067727",
+        "dcb813e3-9cdb-4ac0-9576-9b692643dd0f",
+        "126f6a6e-fdcf-465c-a30d-e59221d696a4",
+        "fdbe82fd-b703-4fbc-80d6-9b1ebcea3942",
+        "3002b476-21e1-42f2-9399-0da0c96bd5c9",
+        "3e351b97-e374-427a-afb6-145000e15002",
+        "bd8adef4-b515-4350-8610-4cdc6a91cba1",
+        "9c5fa7e7-9063-4132-91a6-cafdfb2b27a8",
+        "4d297dec-9625-4e98-be35-dfcd3d20af12"
+      ],
+      "description": "Commands and questions: /oglas, /top, /pitaj, /favoriti, help, free text"
+    },
+    {
+      "id": "1490d39d-1e4e-4084-ae83-ac84ec63cabf",
       "name": "Screenshot (Claude vision)",
       "nodeIds": [
         "c4b836f3-1891-482e-81ca-c1788e4e0f33",
@@ -1766,7 +2071,7 @@
         "d4627000-6ec9-4abf-bc7b-5f36e03e150e",
         "2c5f627d-f154-4b25-872a-45ff1c098296"
       ],
-      "description": "Photo from my chat → getFile → download largest size → FB post to listing (Claude reads the screenshot)"
+      "description": "Photo from my chat → getFile → largest size; a reply to a listing message carries that listing's id"
     }
   ],
   "sourceWorkflowId": null,
@@ -1775,7 +2080,7 @@
     "stan-hunter"
   ],
   "versionMetadata": {
-    "name": "FB: known flat reply, score after load",
-    "description": "FB listing confirmed as an existing flat (Claude vision) → short reply with the existing listing's score and link, not loaded again. New FB listing → load → wait for load job → score from listings_scored → reply with score, photo quality and load status."
+    "name": "Group: screenshot download",
+    "description": "Updated workflow"
   }
 }

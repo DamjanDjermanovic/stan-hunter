@@ -1,0 +1,529 @@
+{
+  "id": "HNoM7DfxnPD92Qx0",
+  "name": "Enrich - listing from screenshot (Claude vision)",
+  "description": "Screenshot of a listing (Halo on the phone) sent as a reply to the bot's message → Claude vision reads m², rooms, heating, deposit, photos → merged with the latest row → loaded as a new row with the same id (listings_scored takes the newest) → reply with ",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "416bd92b-a325-47ea-ba98-078afe530ff3",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "16de457e-90a8-4710-9366-65885eaa1f67",
+      "name": "ReadListingShot",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        224,
+        80
+      ],
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-haiku-5-5"
+        },
+        "inputType": "binary",
+        "binaryPropertyName": "data",
+        "simplify": true,
+        "text": "={{ \"Na slici je screenshot oglasa za izdavanje stana u Beogradu (najčešće Halo oglasi na telefonu, može i drugi sajt). Pročitaj podatke o stanu koji se VIDE na ekranu. Vrati ISKLJUČIVO jedan JSON objekat, bez objašnjenja i bez markdown ograda, sa tačno ovim poljima: jeste_oglas (boolean: true ako je na slici oglas za izdavanje stana), cena (broj u evrima za mesec ili null), m2 (broj ili null; kvadratura, 'Kvadratura 41 m2'), sobe (broj ili null; na Halo oglasima 'Broj soba 1.5', 0.5 = garsonjera), opstina (string ili null; npr. iz 'Beograd, Opština Vračar, Crveni krst' je Vračar), naselje (string ili null; mikrolokacija, npr. Crveni krst), namesten ('da', 'polunamešten', 'ne' ili null; Halo: 'Nameštenost: namešteno'), grejanje (kratko ili null: CG, EG, TA, etažno, gas, podno, klima, norveški radijatori), depozit_eur (broj ili null; samo ako je naveden iznos; 'jedna kirija' = iznos cene; samo kvačica 'Depozit' bez iznosa = null), kucni_ljubimci ('da', 'ne' ili null; 'Dozvoljeni kućni ljubimci' = da), provizija (najviše 5 reči ili null, npr. '50% kirije', 'bez provizije'; bez komentara o tekstu), rezije_eur (broj ili null), min_period_meseci (broj ili null), sumnjiv_oglas (boolean), sumnjiv_razlog (kratko ili null), stanje_slike (1-5 ili null), opremljenost_slike (1-5 ili null), slike_opis (najviše 8 reči, srpski, latinica, ekavica, ili null). Slike ocenjuj SAMO ako se na ekranu vidi bar jedna velika fotografija unutrašnjosti stana (bar trećina ekrana); traka ili isečak fotografije na vrhu ili dnu ekrana nije dovoljna, tada su stanje_slike, opremljenost_slike i slike_opis null. stanje: 1 = staro i dotrajalo, 3 = održavano, 5 = novo ili sveže renovirano; opremljenost: 1 = prazno, 3 = uobičajeno, 5 = kompletno i moderno. Pravila: upisuj samo ono što se vidi na ekranu, ne izmišljaj; ako je tekst presečen, koristi samo vidljivi deo. Cena sa $ ili USD je isti broj u evrima (ne preračunavaj), RSD/dinari po kursu 117. Sumnjiv je oglas ako se traži uplata pre razgledanja, cena je nerealno niska ili agencija glumi vlasnika. Ne upisuj brojeve telefona, imena ni lične podatke.\" + ($('Execute Workflow Trigger').first().json.text ? '\\n\\nKorisnik je uz sliku napisao: ' + $('Execute Workflow Trigger').first().json.text : '') }}",
+        "options": {
+          "maxTokens": 4000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "16b42ae8-7ad2-40aa-ba43-117c75e4ef4e",
+      "name": "GetCurrent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { query: 'SELECT l.*, s.ocena FROM (SELECT * FROM `stan-hunter.stan_hunter.listings` WHERE id = @id QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY upisano DESC) = 1) l LEFT JOIN `stan-hunter.stan_hunter.listings_scored` s ON s.id = l.id', useLegacySql: false, location: 'EU', timeoutMs: 30000, parameterMode: 'NAMED', queryParameters: [{ name: 'id', parameterType: { type: 'STRING' }, parameterValue: { value: String($('Execute Workflow Trigger').first().json.target_id || '-') } }] } }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "69e0443f-346e-4307-8e2d-a6ffd8eee23d",
+      "name": "MergeDetails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Screenshot of a listing (usually Halo, phone) sent as a reply to the bot's message about that listing.\n// Claude's reading (ReadListingShot) + the listing's latest row in BigQuery (GetCurrent) → a new full row with the same id.\n// listings_scored takes the newest row per id (and the age from the first one), so loading the row = updating the listing\n// (the sandbox has no UPDATE). Only values Claude read are used; everything else stays as it was.\n// Municipality from the saved search stays (more reliable than the screen); a price that differs wins (the screen is newer) and is reported.\nconst t = $('Execute Workflow Trigger').first().json;\nconst id = String(t.target_id || '');\nconst r = $('ReadListingShot').first().json;\nconst blocks = Array.isArray(r.content) ? r.content : [];\nconst raw = String(r.merged_response || blocks.filter(c => c.type === 'text').map(c => c.text).join('') || r.text || '');\nlet p = null;\ntry { p = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (e) { p = null; }\n\nconst q = $input.first().json ?? {};\nconst fields = (q.schema?.fields || []).map(f => f.name);\nconst types = (q.schema?.fields || []).map(f => f.type);\nconst NUM = ['INTEGER', 'INT64', 'FLOAT', 'FLOAT64', 'NUMERIC'];\nconst conv = (v, tp) => {\n  if (v === null || v === undefined) return null;\n  if (NUM.includes(tp)) return Number(v);\n  if (tp === 'BOOLEAN' || tp === 'BOOL') return v === 'true';\n  if (tp === 'TIMESTAMP') return new Date(Number(v) * 1000).toISOString();\n  return v;\n};\nconst old = (q.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], conv(c.v, types[i])])))[0];\n\nif (!old) return [{ json: { ok: false, id, poruka: 'Ne nalazim taj oglas u bazi (možda je istekao ili obrisan).' } }];\nif (!p) return [{ json: { ok: false, id, naslov: old.naslov, poruka: 'Claude nije uspeo da pročita screenshot. Probaj ponovo, sa celim ekranom oglasa.' } }];\nif (p.jeste_oglas === false) return [{ json: { ok: false, id, naslov: old.naslov, poruka: 'Na screenshotu ne vidim oglas za stan.' } }];\n\nconst num = (v, min, max) => { const n = Number(v); return v === null || v === undefined || v === '' || !Number.isFinite(n) || n < min || n > max ? null : n; };\nconst str = (v, n = 80) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);\nconst oneOf = (v, list) => (list.includes(v) ? v : null);\nconst score15 = v => num(v, 1, 5);\nconst CYR = { 'а':'a','б':'b','в':'v','г':'g','д':'d','ђ':'đ','е':'e','ж':'ž','з':'z','и':'i','ј':'j','к':'k','л':'l','љ':'lj','м':'m','н':'n','њ':'nj','о':'o','п':'p','р':'r','с':'s','т':'t','ћ':'ć','у':'u','ф':'f','х':'h','ц':'c','ч':'č','џ':'dž','ш':'š' };\nconst lat = s => (s == null ? s : String(s).replace(/[Ѐ-ӿ]/g, ch => { const low = ch.toLowerCase(); const x = CYR[low] ?? ''; return ch === low ? x : x.charAt(0).toUpperCase() + x.slice(1); }));\n\nconst read = {\n  cena: num(p.cena, 50, 5000),\n  m2: num(p.m2, 10, 500),\n  sobe: num(p.sobe, 0.5, 10),\n  opstina: lat(str(p.opstina, 40)),\n  naselje: lat(str(p.naselje, 60)),\n  namesten: oneOf(p.namesten, ['da', 'polunamešten', 'ne']),\n  grejanje: lat(str(p.grejanje, 40)),\n  depozit_eur: num(p.depozit_eur, 0, 10000),\n  kucni_ljubimci: oneOf(p.kucni_ljubimci, ['da', 'ne']),\n  provizija: lat(str(p.provizija, 80)),\n  rezije_eur: num(p.rezije_eur, 0, 1000),\n  min_period_meseci: num(p.min_period_meseci, 0, 60),\n};\nconst parts = [score15(p.stanje_slike), score15(p.opremljenost_slike)].filter(x => x !== null);\nconst kvalitet = parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) / parts.length * 10) / 10 : null;\n\nconst LABEL = { cena: 'cena', m2: 'm²', sobe: 'sobe', opstina: 'opština', naselje: 'naselje', namesten: 'namešten', grejanje: 'grejanje', depozit_eur: 'depozit', kucni_ljubimci: 'ljubimci', provizija: 'provizija', rezije_eur: 'režije', min_period_meseci: 'min. period (meseci)', kvalitet: '📸 slike' };\nconst empty = v => v === null || v === undefined || v === '' || v === 'nepoznato';\nconst upd = {};\nconst warn = [];\nfor (const [k, v] of Object.entries(read)) {\n  if (v === null) continue;\n  if (k === 'opstina' && !empty(old.opstina)) continue;\n  if (k === 'naselje' && !empty(old.naselje) && String(old.naselje).length >= String(v).length) continue;\n  if (k === 'cena' && !empty(old.cena) && old.cena !== v) warn.push(`cena se razlikuje: u bazi ${old.cena} €, na ekranu ${v} € (uzeta sa ekrana)`);\n  if (String(old[k] ?? '') !== String(v)) upd[k] = v;\n}\n// The screenshot shows the photos bigger than a mail thumbnail or a search cover photo → its rating wins.\nif (kvalitet !== null && old.kvalitet !== kvalitet) {\n  upd.kvalitet = kvalitet;\n  upd.kvalitet_opis = lat(str(p.slike_opis, 80));\n}\nif (p.sumnjiv_oglas === true && old.sumnjiv_oglas !== true) {\n  upd.sumnjiv_oglas = true;\n  upd.sumnjiv_razlog = lat(str(p.sumnjiv_razlog, 200));\n}\n\nconst COLS = ['id', 'izvor', 'url', 'naslov', 'cena', 'm2', 'sobe', 'opstina', 'naselje', 'namesten', 'placanje', 'objavljeno', 'slika', 'prosao_filter', 'upisano', 'depozit_eur', 'kucni_ljubimci', 'provizija', 'bez_provizije', 'rezije_eur', 'min_period_meseci', 'sumnjiv_oglas', 'sumnjiv_razlog', 'oglasivac', 'grejanje', 'kvalitet', 'kvalitet_opis'];\nconst merged = { ...old, ...upd };\nmerged.cena = merged.cena === null || merged.cena === undefined ? null : Math.round(merged.cena);\nmerged.min_period_meseci = merged.min_period_meseci == null ? null : Math.round(merged.min_period_meseci);\nmerged.prosao_filter = (merged.cena == null || merged.cena <= 600) && (merged.m2 == null || merged.m2 >= 30) && (merged.sobe == null || merged.sobe >= 1.5) && merged.namesten !== 'ne' && merged.placanje !== 'day';\nmerged.upisano = new Date().toISOString();\nconst row = Object.fromEntries(COLS.map(c => [c, merged[c] ?? null]));\n\nconst show = (k, v) => (v === null || v === undefined || v === '' ? '?' : k === 'cena' || k === 'depozit_eur' || k === 'rezije_eur' ? `${v} €` : k === 'kvalitet' ? `${v}/5` : String(v));\nconst changes = Object.keys(upd).filter(k => LABEL[k]).map(k => `${LABEL[k]}: ${show(k, old[k])} → ${show(k, upd[k])}${k === 'kvalitet' && upd.kvalitet_opis ? ' – ' + upd.kvalitet_opis : ''}`);\nif (upd.sumnjiv_oglas) changes.push(`⚠️ sumnjivo: ${upd.sumnjiv_razlog || 'proveri oglas'}`);\nif (old.prosao_filter !== row.prosao_filter) changes.push(`filter: ${old.prosao_filter ? 'prolazi' : 'ne prolazi'} → ${row.prosao_filter ? 'prolazi' : 'ne prolazi'}`);\n\nreturn [{ json: { ok: true, id, naslov: old.naslov, url: old.url, izvor: old.izvor, old_ocena: old.ocena ?? null, changes, warn, load: changes.length > 0, row } }];\n"
+      }
+    },
+    {
+      "id": "f9befc33-cecb-4594-bb4f-ffa07f78888d",
+      "name": "HasChanges",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cl1",
+              "leftValue": "={{ $json.ok === true && $json.load === true }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1e42eda6-9868-4bbe-a259-eab25618f6a8",
+      "name": "BuildLoadJob",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// One new row with the same id; listings_scored takes the newest row per id.\nconst row = $input.first().json.row;\nconst metadata = { configuration: { load: { destinationTable: { projectId: 'stan-hunter', datasetId: 'stan_hunter', tableId: 'listings' }, sourceFormat: 'NEWLINE_DELIMITED_JSON', writeDisposition: 'WRITE_APPEND', ignoreUnknownValues: true } } };\nreturn [{ json: { metadata, ndjson: JSON.stringify(row) } }];"
+      }
+    },
+    {
+      "id": "18f8bc11-a6eb-45f4-8ac0-de09c83fe396",
+      "name": "StartLoadJob",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://bigquery.googleapis.com/upload/bigquery/v2/projects/stan-hunter/jobs?uploadType=resumable",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.metadata }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2c8f9af0-7341-4bde-8a9a-f14db85c5717",
+      "name": "UploadNdjson",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.headers.location }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/octet-stream",
+        "body": "={{ $('BuildLoadJob').item.json.ndjson }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "bb686ef8-0733-4204-b5d5-cf5e06e8d49e",
+      "name": "WaitForLoad",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/jobs/{{ $json.jobReference.jobId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "location",
+              "value": "EU"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "poll",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.status?.state === 'DONE' }}",
+              "limitPagesFetched": true,
+              "maxRequests": 10,
+              "requestInterval": 2000
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "33c77675-bfa9-47bc-8e41-99c9b0404199",
+      "name": "GetNewScore",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { query: 'SELECT ocena, lok FROM `stan-hunter.stan_hunter.listings_scored` WHERE id = @id', useLegacySql: false, location: 'EU', timeoutMs: 30000, parameterMode: 'NAMED', queryParameters: [{ name: 'id', parameterType: { type: 'STRING' }, parameterValue: { value: String($('MergeDetails').first().json.id) } }] } }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account account"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d3597b8f-7d1b-44b8-9de9-959c4e37bc9b",
+      "name": "BuildReply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Reply to the screenshot: what changed and the score before → after (from listings_scored, same formula as everywhere).\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst m = $('MergeDetails').first().json;\nif (!m.ok) return [{ json: { text: `❗ ${esc(m.poruka)}` + (m.naslov ? `\\n📝 ${esc(m.naslov)}` : '') } }];\nif (!m.load) return [{ json: { text: `ℹ️ Screenshot ne donosi ništa novo za ovaj oglas.\\n📝 ${esc(m.naslov)}` } }];\nlet loadErr = null;\ntry {\n  const w = $('WaitForLoad').last().json;\n  if (w.status?.errorResult) loadErr = String(w.status.errorResult.message ?? 'greška').slice(0, 200);\n  else if (w.status?.state !== 'DONE') loadErr = 'upis nije potvrđen';\n} catch (e) { loadErr = 'upis nije pokrenut'; }\nlet nova = null;\ntry {\n  const s = $('GetNewScore').first().json;\n  const v = s.rows?.[0]?.f?.[0]?.v;\n  nova = v === null || v === undefined ? null : Math.round(Number(v));\n} catch (e) { nova = null; }\nconst lines = [\n  `✅ <b>Dopunjeno sa screenshota</b> (${esc(m.izvor)})`,\n  `📝 ${esc(m.naslov)}`,\n  ...m.changes.map(c => `• ${esc(c)}`),\n  ...m.warn.map(w => `⚠️ ${esc(w)}`),\n  nova !== null ? `⭐ ${m.old_ocena !== null && m.old_ocena !== undefined ? Math.round(m.old_ocena) + ' → ' : ''}<b>${nova}</b>/100` : null,\n  loadErr ? `❗ Upis u bazu: ${esc(loadErr)}` : null,\n  m.url ? `🔗 <a href=\"${esc(m.url)}\">Otvori oglas</a>` : null\n].filter(Boolean);\nreturn [{ json: { text: lines.join('\\n') } }];\n"
+      }
+    },
+    {
+      "id": "8da230ef-1021-46d3-8d70-48dbb6abb54a",
+      "name": "SendEnrichReply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2464,
+        80
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "123456789",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true,
+          "reply_to_message_id": "={{ $('Execute Workflow Trigger').first().json.message_id || undefined }}"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "webhookId": "0d1c3c04-cedf-4475-b205-29829a631a97"
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "ReadListingShot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ReadListingShot": {
+      "main": [
+        [
+          {
+            "node": "GetCurrent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetCurrent": {
+      "main": [
+        [
+          {
+            "node": "MergeDetails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MergeDetails": {
+      "main": [
+        [
+          {
+            "node": "HasChanges",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HasChanges": {
+      "main": [
+        [
+          {
+            "node": "BuildLoadJob",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "BuildReply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildLoadJob": {
+      "main": [
+        [
+          {
+            "node": "StartLoadJob",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "StartLoadJob": {
+      "main": [
+        [
+          {
+            "node": "UploadNdjson",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UploadNdjson": {
+      "main": [
+        [
+          {
+            "node": "WaitForLoad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WaitForLoad": {
+      "main": [
+        [
+          {
+            "node": "GetNewScore",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetNewScore": {
+      "main": [
+        [
+          {
+            "node": "BuildReply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildReply": {
+      "main": [
+        [
+          {
+            "node": "SendEnrichReply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "UTOIDEVnd1km2Fjp",
+    "timezone": "Europe/Belgrade"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "d38b70b0-93ac-4cde-82e9-7217e5edd0cd",
+      "name": "Claude reads + merge",
+      "nodeIds": [
+        "16de457e-90a8-4710-9366-65885eaa1f67",
+        "16b42ae8-7ad2-40aa-ba43-117c75e4ef4e",
+        "69e0443f-346e-4307-8e2d-a6ffd8eee23d",
+        "f9befc33-cecb-4594-bb4f-ffa07f78888d"
+      ],
+      "description": "Claude vision reads the screenshot; latest row from BigQuery; new values merged and validated"
+    },
+    {
+      "id": "9d4acca9-3420-4fc1-b7d6-7b9802ac49f2",
+      "name": "BigQuery load + new score",
+      "nodeIds": [
+        "1e42eda6-9868-4bbe-a259-eab25618f6a8",
+        "18f8bc11-a6eb-45f4-8ac0-de09c83fe396",
+        "2c8f9af0-7341-4bde-8a9a-f14db85c5717",
+        "bb686ef8-0733-4204-b5d5-cf5e06e8d49e",
+        "33c77675-bfa9-47bc-8e41-99c9b0404199"
+      ],
+      "description": "New row with the same id (the view takes the newest); wait until DONE; score after"
+    }
+  ],
+  "sourceWorkflowId": null,
+  "tags": [
+    "llm",
+    "stan-hunter"
+  ],
+  "versionMetadata": {
+    "name": "Prompt: no photo rating from a strip; short commission",
+    "description": "First real test 5.12. 15:06 (exec 15648/15649, two screenshots as an album, both merged): Claude rated the photos 4/4 from a thin strip of a photo at the top of the screen, and wrote the commission as a sentence with '(tekst presečen)'. Photo rating only from at least one large interior photo; commission short."
+  }
+}

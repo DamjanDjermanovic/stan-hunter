@@ -1,7 +1,7 @@
 {
   "id": "T88UxUQVfM8zS8ve",
   "name": "Cleanup - inactive listings",
-  "description": "Nightly 00:12: check listings in BigQuery (4zida HEAD, CityExpert all search pages, age for Nekretnine.rs/Halo) → backup table → recreate the table without inactive listings. Aborts if >50% look dead.",
+  "description": "Nightly 00:12: 4zida via full search + detail API, CityExpert via full search, Halo/Nekretnine.rs by age (30 days) → listings_inactive (listings_scored leaves them out; nothing is deleted). Aborts if >50% look newly dead.",
   "active": true,
   "isArchived": false,
   "nodes": [
@@ -54,13 +54,13 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        448,
+        1344,
         96
       ],
       "parameters": {
         "authentication": "predefinedCredentialType",
         "contentType": "json",
-        "jsonBody": "={{ { query: \"SELECT id, ANY_VALUE(url) AS url, ANY_VALUE(izvor) AS izvor, DATE_DIFF(CURRENT_DATE('Europe/Belgrade'), DATE(MIN(upisano), 'Europe/Belgrade'), DAY) AS starost FROM `stan-hunter.stan_hunter.listings` WHERE url IS NOT NULL AND url != '' AND NOT STARTS_WITH(izvor, 'fb') GROUP BY id\", useLegacySql: false, location: 'EU', timeoutMs: 30000, maxResults: 5000 } }}",
+        "jsonBody": "={{ { query: \"SELECT l.id, ANY_VALUE(l.url) AS url, ANY_VALUE(l.izvor) AS izvor, DATE_DIFF(CURRENT_DATE('Europe/Belgrade'), DATE(MIN(l.upisano), 'Europe/Belgrade'), DAY) AS starost, ANY_VALUE(n.razlog) AS razlog_pre FROM `stan-hunter.stan_hunter.listings` l LEFT JOIN `stan-hunter.stan_hunter.listings_inactive` n ON n.id = l.id WHERE l.url IS NOT NULL AND l.url != '' AND NOT STARTS_WITH(l.izvor, 'fb') GROUP BY l.id\", useLegacySql: false, location: 'EU', timeoutMs: 30000, maxResults: 5000 } }}",
         "method": "POST",
         "nodeCredentialType": "googleApi",
         "options": {
@@ -79,51 +79,47 @@
     },
     {
       "id": "0cad3a95-12df-471e-8912-c024a87da614",
-      "name": "ToItems",
+      "name": "Plan4zida",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        672,
+        1568,
         96
       ],
       "parameters": {
-        "jsCode": "// HTTP check only for 4zida: CityExpert returns 200 even for deleted listings, Nekretnine.rs and Halo return 403 (bot protection).\nconst r = $('GetListings').first().json;\nconst fields = (r.schema?.fields || []).map(f => f.name);\nreturn (r.rows || [])\n  .map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], c.v])))\n  .filter(l => l.izvor === '4zida')\n  .map(l => ({ json: l }));",
+        "jsCode": "// Cleanup / Plan4zida (Stan Kupac ODLUKA 2026-11-26 09:55): which 4zida listings need the detail API.\n// Today's full 4zida search (RunFourZida, allPages) gives the active listings that still match the search. The other 4zida\n// listings in BigQuery are checked one by one at api.4zida.rs/v6/eds/<id> (CheckFourZida, 1 request per second);\n// a '404' from an earlier night is not checked again. If the search failed or returned fewer than 5 listings, every\n// 4zida listing is checked (at most 300).\nconst MAX_CHECK = 300;\nconst q = $('GetListings').first().json;\nconst fields = (q.schema?.fields || []).map(f => f.name);\nconst all = (q.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], c.v])));\nlet found = [];\ntry { found = $('RunFourZida').all().map(i => i.json); } catch (e) { found = []; }\nconst ids = [...new Set(found.filter(x => x && !x.error).map(x => x.id).filter(id => typeof id === 'string' && id.startsWith('4zida_')))];\nconst searchOk = ids.length >= 5;\nconst inSearch = new Set(searchOk ? ids : []);\nconst check = all\n  .filter(l => l.izvor === '4zida' && !inSearch.has(l.id) && l.razlog_pre !== '404')\n  .map(l => ({ id: l.id, key: String(l.id).slice('4zida_'.length) }))\n  .filter(c => /^[A-Za-z0-9]{1,40}$/.test(c.key))\n  .slice(0, MAX_CHECK)\n  .map(c => ({ id: c.id, url: `https://api.4zida.rs/v6/eds/${c.key}` }));\nreturn [{ json: { search_ok: searchOk, search_ids: [...inSearch], check } }];\n",
         "language": "javaScript",
         "mode": "runOnceForAllItems"
       }
     },
     {
       "id": "77dae0a3-bf0f-47db-b08e-14444a3a2f06",
-      "name": "CheckUrl",
+      "name": "CheckFourZida",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        896,
-        96
+        2240,
+        0
       ],
       "parameters": {
-        "method": "HEAD",
+        "method": "GET",
+        "url": "={{ $json.url }}",
         "options": {
           "batching": {
             "batch": {
-              "batchInterval": 1000,
-              "batchSize": 5
-            }
-          },
-          "redirect": {
-            "redirect": {
-              "followRedirects": false
+              "batchSize": 1,
+              "batchInterval": 1000
             }
           },
           "response": {
             "response": {
               "fullResponse": true,
-              "neverError": true
+              "neverError": true,
+              "responseFormat": "text"
             }
           },
           "timeout": 15000
-        },
-        "url": "={{ $json.url }}"
+        }
       },
       "onError": "continueRegularOutput"
     },
@@ -133,22 +129,22 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1120,
+        2464,
         96
       ],
       "parameters": {
-        "jsCode": "// What counts as inactive:\n// - 4zida: the link returns 404/410 or redirects to a page without the listing id\n// - CityExpert: the listing is not in the current search. Source - CityExpert is called with allPages = true and reads\n//   every page (max 10 × 30); if it hit that limit the list may be incomplete → CityExpert is skipped\n//   (bug on 18.11.: only page 1 was read, so listings on page 2 were deleted)\n// - Nekretnine.rs, Halo: cannot be checked (bot protection, 403) → deleted once they are older than MAX_DANA days\n// DRY_RUN = true: report only, nothing is deleted.\nconst DRY_RUN = false;\nconst MAX_DANA = 21;\nconst CE_MAX = 10 * 30;\nconst q = $('GetListings').first().json;\nconst fields = (q.schema?.fields || []).map(f => f.name);\nconst all = (q.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], c.v])));\nconst dead = [];\nconst bySource = {};\nconst statuses = {};\nconst add = l => { dead.push(l.id); bySource[l.izvor] = (bySource[l.izvor] || 0) + 1; };\n\nconst src = $('ToItems').all().map(i => i.json);\nlet unknown4zida = 0;\n$input.all().forEach((it, i) => {\n  const l = src[i];\n  if (!l) return;\n  const r = it.json;\n  const status = Number(r.statusCode ?? 0);\n  statuses[status] = (statuses[status] || 0) + 1;\n  const key = String(l.id).split('_').slice(1).join('_');\n  const loc = String(r.headers?.location ?? '');\n  if (status === 404 || status === 410) add(l);\n  else if (status >= 300 && status < 400 && loc && !loc.includes(key)) add(l);\n  else if (!(status >= 200 && status < 400)) unknown4zida++;\n});\n\nlet ce = [];\ntry { ce = $('RunCityExpert').all().map(i => i.json); } catch (e) { ce = []; }\nconst ceIds = new Set(ce.map(x => x.id).filter(Boolean));\nconst ceOk = ceIds.size >= 5 && ceIds.size < CE_MAX && !ce.some(x => x.error);\nif (ceOk) all.filter(l => l.izvor === 'cityexpert' && !ceIds.has(l.id)).forEach(add);\n\nconst checked = all.filter(l => l.izvor === '4zida').length + (ceOk ? all.filter(l => l.izvor === 'cityexpert').length : 0);\n// If more than half of the checked listings look \"dead\", the site probably changed its responses → delete nothing.\nif (checked >= 10 && dead.length > checked * 0.5) {\n  throw new Error(`Čišćenje prekinuto: ${dead.length} od ${checked} proverenih oglasa izgleda neaktivno`);\n}\n\n// Nekretnine.rs and Halo: by age (days since first ingest).\nconst unverifiable = all.filter(l => l.izvor === 'nekretnine' || l.izvor === 'halo');\nconst expired = unverifiable.filter(l => Number(l.starost) > MAX_DANA);\nexpired.forEach(add);\nconst unknown = unverifiable.length - expired.length + unknown4zida + (ceOk ? 0 : all.filter(l => l.izvor === 'cityexpert').length);\n\nconst safe = dead.filter(id => /^[A-Za-z0-9_-]+$/.test(id));\nconst list = safe.map(id => `'${id}'`).join(', ');\nconst T = '`stan-hunter.stan_hunter.listings`';\nreturn [{ json: {\n  dry_run: DRY_RUN,\n  checked,\n  dead: safe,\n  expired: expired.length,\n  max_dana: MAX_DANA,\n  unknown,\n  bySource,\n  statuses,\n  cityexpert_aktivnih: ceIds.size,\n  cityexpert_provereno: ceOk,\n  backupQuery: { query: 'CREATE OR REPLACE TABLE `stan-hunter.stan_hunter.listings_backup` AS SELECT * FROM ' + T, useLegacySql: false, location: 'EU', timeoutMs: 60000 },\n  deleteQuery: { query: `CREATE OR REPLACE TABLE ${T} PARTITION BY DATE(upisano) AS SELECT * FROM ${T} WHERE id NOT IN (${list || \"''\"}) QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY upisano DESC) = 1`, useLegacySql: false, location: 'EU', timeoutMs: 60000 }\n} }];",
+        "jsCode": "// Cleanup / Decide (Stan Kupac ODLUKA 2026-11-26 09:55): which listings are inactive. They go to listings_inactive instead\n// of being deleted from listings. listings_scored leaves them out, so /top, the scores and the duplicate check work as\n// before, but nothing is lost, and a listing that becomes active again is shown again the next night.\n//   4zida       in today's full search = active. Otherwise the detail API: 404 = '404'; a status other than 'active'\n//               (hidden, ...) = 'status_<status>'; 'active' = still active (only outside the search filter). Any other\n//               answer (429, 5xx, network) = unknown today. A '404' from an earlier night stays, without a new check.\n//   CityExpert  not in the full search = 'nema_u_pretrazi' (skipped when the search looks incomplete)\n//   Halo, Nekretnine.rs  cannot be checked (Nekretnine.rs would need a fake browser identity, which the rules forbid):\n//               'star_30d' after 30 days; from day 10 the view marks them in /top and lowers the score\n// A listing that was inactive before and is unknown today stays as it was. If more than half of the checked 4zida and\n// CityExpert listings look newly inactive, the site probably changed its answers: error, nothing is written.\n// DRY_RUN = true: nothing is written and no report is sent; the result is only in this node's output.\nconst DRY_RUN = false;\nconst MAX_DANA = 30;\nconst CE_MAX = 10 * 30;\nconst ID = /^[A-Za-z0-9_-]{1,60}$/;\nconst q = $('GetListings').first().json;\nconst fields = (q.schema?.fields || []).map(f => f.name);\nconst all = (q.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], c.v]))).filter(l => ID.test(String(l.id)));\nconst byId = Object.fromEntries(all.map(l => [l.id, l]));\nconst plan = $('Plan4zida').first().json;\nconst inSearch = new Set(plan.search_ids);\nlet checked = [];\ntry {\n  const src = $('Split4zida').all().map(i => i.json);\n  checked = $('CheckFourZida').all().map((it, i) => ({ id: src[i]?.id, r: it.json }));\n} catch (e) { checked = []; }\n\nconst inactive = new Map(); // id → razlog\nconst active = new Set();\nconst unknown = new Set();\nconst fz = all.filter(l => l.izvor === '4zida');\nfor (const l of fz) {\n  if (inSearch.has(l.id)) active.add(l.id);\n  else if (l.razlog_pre === '404') inactive.set(l.id, '404');\n}\nconst api = {};\nfor (const { id, r } of checked) {\n  if (!id || !byId[id]) continue;\n  const code = Number(r?.statusCode ?? 0);\n  api[code || 'greska'] = (api[code || 'greska'] || 0) + 1;\n  let status = null;\n  if (code === 200) {\n    // with responseFormat text the HTTP node puts the body in `data` (exec 7260); `body` is kept as a fallback\n    const raw = r.data ?? r.body;\n    try { status = (typeof raw === 'string' ? JSON.parse(raw) : (raw ?? {})).status ?? null; } catch (e) { status = null; }\n  }\n  if (code === 404) inactive.set(id, '404');\n  else if (code === 200 && typeof status === 'string' && status !== 'active') inactive.set(id, `status_${status.replace(/[^A-Za-z_]/g, '').slice(0, 20)}`);\n  else if (code === 200 && status === 'active') active.add(id);\n  else unknown.add(id);\n}\nfor (const l of fz) if (!inactive.has(l.id) && !active.has(l.id)) unknown.add(l.id);\n\nlet ce = [];\ntry { ce = $('RunCityExpert').all().map(i => i.json); } catch (e) { ce = []; }\nconst ceIds = new Set(ce.map(x => x?.id).filter(Boolean));\nconst ceOk = ceIds.size >= 5 && ceIds.size < CE_MAX && !ce.some(x => x?.error);\nfor (const l of all.filter(l => l.izvor === 'cityexpert')) {\n  if (!ceOk) unknown.add(l.id);\n  else if (ceIds.has(l.id)) active.add(l.id);\n  else inactive.set(l.id, 'nema_u_pretrazi');\n}\nfor (const l of all.filter(l => l.izvor === 'halo' || l.izvor === 'nekretnine')) {\n  if (Number(l.starost) > MAX_DANA) inactive.set(l.id, 'star_30d');\n  else active.add(l.id);\n}\n\nconst wasInactive = id => !!byId[id]?.razlog_pre;\nconst novo = [...inactive.keys()].filter(id => !wasInactive(id));\nconst verifiable = all.filter(l => (l.izvor === '4zida' && !unknown.has(l.id)) || (l.izvor === 'cityexpert' && ceOk));\nconst novoVer = novo.filter(id => byId[id].izvor === '4zida' || byId[id].izvor === 'cityexpert');\nif (verifiable.length >= 10 && novoVer.length > verifiable.length * 0.5) {\n  throw new Error(`Provera prekinuta: ${novoVer.length} od ${verifiable.length} proverenih oglasa izgleda tek sada neaktivno`);\n}\nconst keep = all.filter(l => wasInactive(l.id) && unknown.has(l.id)).map(l => l.id);\nconst back = all.filter(l => wasInactive(l.id) && active.has(l.id)).map(l => l.id);\n\n// The sandbox has no INSERT, so the table is written again: today's inactive listings (a listing that was inactive before\n// keeps its neaktivan_od and dana_na_sajtu) plus the old rows of listings that could not be checked today.\nconst sq = s => `'${String(s).replace(/[^A-Za-z0-9_:.-]/g, '')}'`;\nconst T = '`stan-hunter.stan_hunter.listings_inactive`';\nconst rows = [...inactive].map(([id, razlog]) => `STRUCT(${sq(id)} AS id, ${sq(byId[id].izvor)} AS izvor, ${sq(razlog)} AS razlog, ${Math.max(0, Math.round(Number(byId[id].starost) || 0))} AS dana_na_sajtu)`);\nconst novoSql = rows.length ? `[${rows.join(',\\n  ')}]` : 'ARRAY<STRUCT<id STRING, izvor STRING, razlog STRING, dana_na_sajtu INT64>>[]';\nconst keepSql = keep.length ? `[${keep.map(sq).join(', ')}]` : 'ARRAY<STRING>[]';\nconst query = `CREATE OR REPLACE TABLE ${T} (\n  id STRING OPTIONS (description = 'id from stan_hunter.listings'),\n  izvor STRING OPTIONS (description = 'source'),\n  neaktivan_od TIMESTAMP OPTIONS (description = 'the night the listing was first found inactive'),\n  razlog STRING OPTIONS (description = '404 or status_<x> (4zida API), nema_u_pretrazi (CityExpert), star_30d (Halo, Nekretnine.rs)'),\n  dana_na_sajtu INT64 OPTIONS (description = 'days from the first ingest to neaktivan_od')\n)\nPARTITION BY DATE(neaktivan_od)\nOPTIONS (partition_expiration_days = 60, description = 'Stan Hunter: listings the nightly Cleanup found inactive; listings_scored leaves them out (Stan Kupac ODLUKA 2026-11-26 09:55)')\nAS\nWITH novo AS (SELECT * FROM UNNEST(${novoSql})),\npre AS (SELECT * FROM ${T})\nSELECT n.id, n.izvor, IFNULL(p.neaktivan_od, CURRENT_TIMESTAMP()) AS neaktivan_od, n.razlog, IFNULL(p.dana_na_sajtu, n.dana_na_sajtu) AS dana_na_sajtu\nFROM novo n LEFT JOIN pre p USING (id)\nUNION ALL\nSELECT p.id, p.izvor, p.neaktivan_od, p.razlog, p.dana_na_sajtu FROM pre p\nWHERE p.id IN UNNEST(${keepSql}) AND p.id NOT IN (SELECT id FROM novo)`;\n\nconst count = (ids, f) => ids.filter(id => f(byId[id].izvor)).length;\nconst avg = novo.length ? Math.round(novo.reduce((s, id) => s + (Number(byId[id].starost) || 0), 0) / novo.length) : null;\nconst unver = all.filter(l => (l.izvor === 'halo' || l.izvor === 'nekretnine') && !inactive.has(l.id));\nconst report = [\n  '🧹 Noćna provera oglasa',\n  `4zida: ${fz.length} (u pretrazi ${fz.filter(l => inSearch.has(l.id)).length}, pojedinačno provereno ${checked.length})`\n    + (plan.search_ok ? '' : ' · pretraga nije uspela, svi pojedinačno'),\n  `CityExpert: ${ceOk ? all.filter(l => l.izvor === 'cityexpert').length : 'preskočen (pretraga nepotpuna)'}`,\n  `Neaktivno od danas: ${novo.length}` + (novo.length\n    ? ` (4zida ${count(novo, s => s === '4zida')}, CityExpert ${count(novo, s => s === 'cityexpert')}, Halo/Nekretnine posle 30 dana ${count(novo, s => s === 'halo' || s === 'nekretnine')}) · prosečno ${avg} dana na sajtu`\n    : ''),\n  back.length ? `Ponovo aktivno: ${back.length}` : null,\n  `Sakriveno kao neaktivno ukupno: ${inactive.size + keep.length}`,\n  `Halo i Nekretnine.rs (ne mogu da se provere): ${unver.length}, od toga ${unver.filter(l => Number(l.starost) >= 10).length} sa ⚠️ u /top`,\n  unknown.size ? `Nepoznato danas (greška pri proveri): ${unknown.size}` : null,\n].filter(Boolean).join('\\n');\nreturn [{ json: { dry_run: DRY_RUN, report, novo, back, keep, unknown: [...unknown], inactive: Object.fromEntries(inactive), api,\n  request: { query, useLegacySql: false, location: 'EU', timeoutMs: 60000 } } }];\n",
         "language": "javaScript",
         "mode": "runOnceForAllItems"
       }
     },
     {
       "id": "737c677f-7ba0-45c6-b209-0cf5dd05a8d7",
-      "name": "HasDead",
+      "name": "ShouldWrite",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1344,
+        2688,
         96
       ],
       "parameters": {
@@ -157,7 +153,7 @@
           "conditions": [
             {
               "id": "d1",
-              "leftValue": "={{ $json.dead.length > 0 && !$json.dry_run }}",
+              "leftValue": "={{ !$json.dry_run }}",
               "operator": {
                 "operation": "true",
                 "singleValue": true,
@@ -177,47 +173,18 @@
       }
     },
     {
-      "id": "b3214f10-5938-420f-92bd-afea6770f757",
-      "name": "BackupTable",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        1568,
-        0
-      ],
-      "parameters": {
-        "authentication": "predefinedCredentialType",
-        "contentType": "json",
-        "jsonBody": "={{ $json.backupQuery }}",
-        "method": "POST",
-        "nodeCredentialType": "googleApi",
-        "options": {
-          "timeout": 90000
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "url": "https://bigquery.googleapis.com/bigquery/v2/projects/stan-hunter/queries"
-      },
-      "credentials": {
-        "googleApi": {
-          "name": "Google Service Account account"
-        }
-      },
-      "disabled": false
-    },
-    {
       "id": "d2e3cea0-7c07-4a62-b774-be47025a126c",
-      "name": "DeleteDead",
+      "name": "WriteInactive",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1792,
+        2912,
         0
       ],
       "parameters": {
         "authentication": "predefinedCredentialType",
         "contentType": "json",
-        "jsonBody": "={{ $('Decide').first().json.deleteQuery }}",
+        "jsonBody": "={{ $('Decide').first().json.request }}",
         "method": "POST",
         "nodeCredentialType": "googleApi",
         "options": {
@@ -232,7 +199,10 @@
           "name": "Google Service Account account"
         }
       },
-      "disabled": false
+      "disabled": false,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
     },
     {
       "id": "61dfe5cc-6d18-4db7-a796-14b054b17af5",
@@ -240,7 +210,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2016,
+        3136,
         0
       ],
       "parameters": {
@@ -251,11 +221,11 @@
         "chatId": "123456789",
         "operation": "sendMessage",
         "resource": "message",
-        "text": "={{ (() => { const d = $('Decide').first().json; return '🧹 Noćno čišćenje baze\\nProvereno oglasa: ' + d.checked + '\\nObrisano: ' + d.dead.length + ' (' + Object.entries(d.bySource).map(([k, v]) => k + ' ' + v).join(', ') + ')' + (d.expired ? '\\nOd toga starije od ' + d.max_dana + ' dana (Nekretnine/Halo): ' + d.expired : '') + '\\nNe mogu da se provere, ostaju: ' + d.unknown; })() }}"
+        "text": "={{ $('Decide').first().json.report }}"
       },
       "credentials": {
         "telegramApi": {
-          "name": "Telegram account"
+          "name": "Telegram - Stan Hunter"
         }
       },
       "onError": "continueRegularOutput",
@@ -268,8 +238,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        336,
-        240
+        672,
+        96
       ],
       "parameters": {
         "mode": "once",
@@ -292,8 +262,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        300,
-        260
+        448,
+        96
       ],
       "parameters": {
         "assignments": {
@@ -307,6 +277,103 @@
           ]
         },
         "mode": "manual",
+        "options": {}
+      }
+    },
+    {
+      "id": "1d23575f-9bb2-4855-9fe1-d17ff980318e",
+      "name": "AllPages4zida",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ap4",
+              "name": "allPages",
+              "type": "boolean",
+              "value": true
+            }
+          ]
+        },
+        "mode": "manual",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "698da1db-152c-4440-9a4f-8c8773f48301",
+      "name": "RunFourZida",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "jwTYaykBV26hWQlG"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "472317aa-ded3-407b-9346-b43c3599fe41",
+      "name": "Any4zida",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c4",
+              "leftValue": "={{ $json.check.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7199c1ac-6ead-4fc5-8e70-3f43ca565a2d",
+      "name": "Split4zida",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "check",
         "options": {}
       }
     }
@@ -338,29 +405,7 @@
       "main": [
         [
           {
-            "node": "ToItems",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "ToItems": {
-      "main": [
-        [
-          {
-            "node": "CheckUrl",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "CheckUrl": {
-      "main": [
-        [
-          {
-            "node": "Decide",
+            "node": "Plan4zida",
             "type": "main",
             "index": 0
           }
@@ -371,51 +416,7 @@
       "main": [
         [
           {
-            "node": "HasDead",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "HasDead": {
-      "main": [
-        [
-          {
-            "node": "BackupTable",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "BackupTable": {
-      "main": [
-        [
-          {
-            "node": "DeleteDead",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "DeleteDead": {
-      "main": [
-        [
-          {
-            "node": "SendReport",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "RunCityExpert": {
-      "main": [
-        [
-          {
-            "node": "GetListings",
+            "node": "ShouldWrite",
             "type": "main",
             "index": 0
           }
@@ -443,6 +444,112 @@
           }
         ]
       ]
+    },
+    "CheckFourZida": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WriteInactive": {
+      "main": [
+        [
+          {
+            "node": "SendReport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RunCityExpert": {
+      "main": [
+        [
+          {
+            "node": "AllPages4zida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AllPages4zida": {
+      "main": [
+        [
+          {
+            "node": "RunFourZida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RunFourZida": {
+      "main": [
+        [
+          {
+            "node": "GetListings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan4zida": {
+      "main": [
+        [
+          {
+            "node": "Any4zida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any4zida": {
+      "main": [
+        [
+          {
+            "node": "Split4zida",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split4zida": {
+      "main": [
+        [
+          {
+            "node": "CheckFourZida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ShouldWrite": {
+      "main": [
+        [
+          {
+            "node": "WriteInactive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -462,7 +569,7 @@
     "utility"
   ],
   "versionMetadata": {
-    "name": "Re-enable delete after dry run",
-    "description": "Updated nodes: BackupTable, DeleteDead, SendReport"
+    "name": "Upis uključen (ShouldWrite = !dry_run)",
+    "description": "Trial run 7269: 59 inactive (51×404, 7 hidden, 1 CityExpert), 0 unknown. Write to listings_inactive enabled; the nightly run at 00:12 is the first real one."
   }
 }
