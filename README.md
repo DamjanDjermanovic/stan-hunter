@@ -13,7 +13,21 @@ Self-hosted on a laptop with Docker. User-facing text (Telegram messages, LLM ou
 - **Rate the photos:** Claude vision looks at the cover photo of every new listing and rates condition and furnishing 1–5, so a cheap flat with bare walls and old radiators sinks in the ranking.
 - **Score every listing:** a BigQuery view computes a deterministic 0–100 score; every new-listing message shows it (`⭐ 71/100`, `📸 3/5 – renovated, furnished`).
 - **Ask in natural language:** `/top` and `/pitaj` turn a question into validated query parameters, BigQuery ranks listings with the same score, and Claude writes a one-line reason for each pick.
-- **Maintain itself:** a nightly cleanup moves listings that no longer exist to `listings_inactive` (nothing is deleted); a ❌ button under every answer hides one immediately; alerts go to Telegram when anything breaks, and a daily check alarms when the Halo emails stop arriving.
+- **Maintain itself:** a nightly cleanup moves listings that no longer exist to `listings_inactive` (nothing is deleted); a ❌ button under every answer hides one immediately and a ⭐ button saves it to `/favoriti`; alerts go to Telegram when anything breaks, and a daily check alarms when the Halo emails stop arriving.
+
+## Results so far
+
+BigQuery, 10 December 2026, after 26 days of running (since 15 November):
+
+| Measure | Value |
+|---|---|
+| Listings collected | 1,001: 4zida 432, Halo Oglasi 369, CityExpert 112, Nekretnine.rs 83, Facebook 5 |
+| Inside my filter | 778 (78 %) |
+| Still active | 739; the nightly cleanup has retired 262 |
+| Cover photos rated by Claude vision | 705; 42 rated 2/5 or lower, 216 rated 4/5 or higher |
+| 4zida descriptions read by Claude | 271; an agency fee found in 234 |
+| Listings sharing price, size, rooms and municipality across sites | 81 listings, 30 flats |
+| 4zida, publication to ingestion | median 28 minutes; 73 % within 40 minutes (342 listings) |
 
 ## Architecture
 
@@ -62,22 +76,23 @@ All workflows are in [`workflows/`](workflows):
 | `fb-post-to-listing` | sub-workflow | Claude turns an FB post (text or screenshot) into a listing |
 | `telegram-query` | sub-workflow | Natural-language question → parameters → BigQuery → reasons |
 | `cleanup-inactive-listings` | nightly 00:12 | Moves listings that are gone to `listings_inactive`, with a safety stop |
-| `error-alerts-telegram` | Error Trigger | Shared error workflow: redacted, throttled Telegram alerts |
-| `bigquery-ddl-utility` | manual | Schema changes and one-off maintenance queries |
+| `error-alerts-telegram` | Error Trigger | Shared error workflow: redacted, throttled Telegram alerts; alerts that cannot be sent wait in a queue |
+
+Schema changes are run by hand from [`sql/schema.sql`](sql/schema.sql), which mirrors the live dataset.
 
 ## How the LLM is used (and where it is not)
 
 The rule I ended up with: **deterministic code wherever the answer must be exact and repeatable, the LLM only where the input is free text.**
 
 - **Text-to-parameters, not text-to-SQL.** Claude turns *"cheapest two-bedroom in Dorćol under 450"* into JSON (`max_cena`, `min_sobe`, `opstine`, `sortiraj`, …). Code clamps every value, and the SQL is fixed with named parameters. The service account can run DDL, so LLM-written SQL would be a real risk.
-- **Deterministic ranking, LLM explanation.** When Claude picked "the best" listings on its own, the cheapest outskirts always won and the order changed between runs. Now a BigQuery view (`listings_scored`) computes a 0–100 score: location 30 %, photo quality 30 %, price 15 %, price/m² 10 %, size 10 %, furnished 5 %. Photo quality weighs as much as location on purpose: a great street doesn't fix a flat with bare walls and 1980s radiators. Each part is normalised to 0–1 first and unknown values get a neutral default. New-listing messages and `/top` read the same view, so there is one definition of "good". Claude only writes the reason, and every number in a reply is printed from the database, never from the model.
-- **Structured output with validation.** Extraction prompts ask for one JSON object; code checks types, ranges and allowed values and falls back to `null` / `nepoznato`. Structured fields from the site always win over the LLM.
+- **Deterministic ranking, LLM explanation.** When Claude picked "the best" listings on its own, the cheapest outskirts always won and the order changed between runs. Now a BigQuery view (`listings_scored`) computes a 0–100 score: photo quality 50 %, location 25 %, price 15 %, size 5 %, furnished 5 %. A nice flat comes first and a nice location second, on purpose: a great street doesn't fix a flat with bare walls and 1980s radiators. Each part is normalised to 0–1 first; a listing without a rated photo gets 0.3 for that part (below average, so it cannot outrank a flat that looks good), and size only matters below 30 m² or 1.5 rooms. Listings from sources that cannot be re-checked (Halo, Nekretnine.rs) lose one point a day after their tenth day. New-listing messages, `/top`, `/favoriti` and screenshot updates read the same view, so there is one definition of "good". Claude only writes the reason, and every number in a reply is printed from the database, never from the model.
+- **Structured output with validation.** Extraction prompts ask for one JSON object; code checks types, ranges and allowed values, cuts texts to a maximum length and falls back to `null` / `nepoznato`. Structured fields from the site always win over the LLM.
 - **Cheapest layer first.** 4zida already exposes deposit, pets and "no agency fee" as tags (layer A, free). The LLM (layer B) is used only for what nobody structured, only for new listings that pass the filter, at most 10 per run.
 - **Vision for photos.** The listing photo is the one thing no site describes in a field. Claude gets the cover photo URL (nothing is downloaded) and returns two 1–5 ratings plus up to eight words. Only new listings that pass the filter are rated, at most 15 per run, each exactly once (~1k tokens). A photo that isn't an interior returns `null` and counts as neutral.
 - **Vision for screenshots.** Facebook can't be scraped (and shouldn't be), so I screenshot a post on my phone and share it to the bot; Claude reads the image with the same schema as the text flow, and rates the photos in it on the same 1–5 scale.
 - **Deterministic candidates, LLM tie-breaker.** Deduplication by fingerprint alone either misses duplicates (sites spell neighbourhoods differently) or merges different flats that happen to share price, size and municipality. So the fingerprint only *proposes* candidates (the last three flats sent with it, including listings from the same run), and Claude decides by looking at the photos of each pair (furniture, rugs, windows, floors). It must be ≥ 0.7 confident to call it the same flat; anything unclear (no photo, API error, unreadable answer) is treated as a different flat, so a listing is never silently lost. The vision call only runs on collisions, a few times a day.
 - **Graceful degradation.** If the site, the model or the JSON fails, the listing is stored without the extra fields. Enrichment can never block ingestion.
-- **Data minimisation.** Phone numbers and agent names are stripped before text is sent to the model; the bot ignores names in screenshots.
+- **Data minimisation.** Phone numbers and agent names are stripped from listing descriptions before the text is sent to the model; the prompts for posts and screenshots tell it to leave names and phone numbers out of its answer.
 
 ## Reliability
 
@@ -89,11 +104,19 @@ The rule I ended up with: **deterministic code wherever the answer must be exact
 - **Monitor the input, not only the errors.** A trigger that stops receiving email doesn't fail, it just goes quiet. `halo-health` checks every morning when the last Halo email arrived and alarms after 30 h; the IMAP triggers reconnect every 30 minutes, because a connection that died while the laptop slept never came back by itself.
 - **Catch-up after downtime:** the laptop pauses the pipeline at night (and sometimes sleeps); sources page back (max 5 pages, 1 s apart) until they hit a known id, so nothing published overnight is skipped.
 - **Safe cleanup:** BigQuery sandbox has no DML, so dead listings are moved to `listings_inactive` with table rebuilds (`CREATE OR REPLACE TABLE …`) instead of being deleted, and the nightly job stops if more than half of the checked listings look dead (that usually means the site changed, not the market). A source whose search returns a full page is never used as proof that a listing is gone.
-- **Bot protection is respected.** One request per source per run, no proxy rotation or captcha solving. Where a site blocks bots, the project uses an official channel instead (saved-search or group notification email) or pauses the source (Nekretnine.rs).
+- **A match is announced even when its photo cannot be sent.** New listings go out as a photo with a caption. If Telegram rejects the photo (a listing without a cover photo, or a URL it cannot fetch), the same message is sent as text with the same buttons.
+- **Bot protection is respected.** One search request per source per run in normal operation (up to 5 pages, 1 s apart, when catching up after downtime) and at most 10 listing pages per run for the descriptions; no proxy rotation or captcha solving. Where a site blocks bots, the project uses an official channel instead (saved-search or group notification email) or pauses the source (Nekretnine.rs).
 
 ## Data model
 
-One table, `stan_hunter.listings`, partitioned by ingest date ([`sql/schema.sql`](sql/schema.sql)). Column names are Serbian because they mirror the domain; [`sql/schema.sql`](sql/schema.sql) also defines a `listings_en` view with English names.
+One main table, `stan_hunter.listings`, partitioned by ingest date, and three small side tables ([`sql/schema.sql`](sql/schema.sql)). Column names are Serbian because they mirror the domain; [`sql/schema.sql`](sql/schema.sql) also defines an optional `listings_en` view with English names.
+
+The BigQuery sandbox has no DML and expires every partition after 60 days, so the model is append-only:
+
+- an update is a new row with the same id, and the views take the newest row per id;
+- `listings_inactive` holds the ids the nightly cleanup found dead, and `listings_scored` leaves them out;
+- `listings_hidden` and `listings_favorites` hold the ids behind the ❌ and ⭐ buttons;
+- the side tables are small, so a change rewrites them with `CREATE OR REPLACE TABLE … AS SELECT`.
 
 | Column | Meaning | Column | Meaning |
 |---|---|---|---|
@@ -107,11 +130,11 @@ One table, `stan_hunter.listings`, partitioned by ingest date ([`sql/schema.sql`
 | `grejanje` | heating | `sumnjiv_oglas` / `sumnjiv_razlog` | scam flag / reason |
 | `kvalitet` | photo quality 1–5 (vision) | `kvalitet_opis` | photo description (vision) |
 
-The `listings_scored` view adds `lok` (location tier 1–5), `cena_po_m2` and `ocena` (the 0–100 score).
+The `listings_scored` view adds `lok` (location tier 1–5), `cena_po_m2`, `neprovereno_dana` (age in days for sources that cannot be re-checked) and `ocena` (the 0–100 score).
 
 ## Stack
 
-n8n 2.47 (self-hosted, Docker Compose, external task runners for Code nodes) · BigQuery sandbox (batch load jobs through the REST API) · Claude (Haiku, text and vision) through the n8n Anthropic node · Telegram Bot API (long polling) · Gmail over IMAP (app password) · JavaScript in Code nodes.
+n8n 2.47 (self-hosted, Docker Compose, external task runners for Code nodes) · BigQuery sandbox (batch load jobs through the REST API) · Claude (Haiku, text and vision) through the n8n Anthropic node · Telegram Bot API (`getUpdates` polling every 2 minutes) · Gmail over IMAP (app password) · JavaScript in Code nodes.
 
 ## Run it yourself
 
@@ -126,8 +149,19 @@ To update the repo from a running instance:
 ```bash
 docker exec n8n n8n export:workflow --all --separate --output=/home/node/.n8n/export/
 docker cp n8n:/home/node/.n8n/export ./export
-python3 scripts/sanitize_workflows.py export workflows   # fails if anything looks like a secret
+TELEGRAM_CHAT_ID=<your chat id> python3 scripts/sanitize_workflows.py export workflows
 ```
+
+The script replaces the chat id with the placeholder (and stops if the variable is missing), drops runtime state and local ids, and does not write a workflow in which it finds anything that looks like a secret.
+
+## Tests
+
+```bash
+node --test                          # the rules inside the Code nodes, run outside n8n
+python3 -m unittest discover tests   # the export sanitizer
+```
+
+The Node tests load the JavaScript straight from the files in `workflows/` and run it with a small stand-in for the n8n globals ([`tests/n8n_code.mjs`](tests/n8n_code.mjs)), so they test the code that is deployed: validation of Claude's answers, the same-flat fingerprint and the 0.7 confidence rule, "new means not in BigQuery yet", text-to-parameters, and the guards against incomplete BigQuery answers. No dependencies to install.
 
 ## Lessons learned
 
@@ -152,10 +186,11 @@ A few of the ~55 notes I kept while building it:
 17. **A backlog tests what a normal run doesn't.** After a day offline, one run carried 23 listings. Two ads of the same flat arrived together and were each compared only with an older, different flat stored under the same fingerprint, so both went out in full. Every verdict was right; the system was comparing the wrong pairs. Now a fingerprint keeps the last three flats, and listings in one run are compared with each other.
 18. **"Seen in previous executions" means previous.** The same Halo listing came in two emails of one run (a municipality search and the old combined one) and was sent twice, because n8n's dedup only remembers earlier runs. Duplicates inside a batch need their own step.
 19. **Check that a fallback can actually fire.** The "5 of N listings in this email" button matched only the combined search's link format; municipality emails use a different URL, so an overflowing one would have gone unnoticed. I found it only by testing with real emails.
-
 20. **A source can die without a single failed run.** The Gmail OAuth app was still in "Testing", so its refresh token expired after 7 days and the Halo trigger simply stopped seeing email. Nothing failed; a daily check on when the last email arrived caught it. I replaced OAuth with IMAP and an app password, so there is no token to expire.
 21. **Bot protection gets stricter over time.** Nekretnine.rs went from letting one request through to a captcha on the first one. A source that worked last week needs a health check, and when the site says no, the answer is to pause it, not to work around it.
 22. **Long-lived connections don't survive a sleeping laptop.** After the laptop slept or lost DNS, the IMAP connection died silently and five days of email went unread, while every scheduled workflow kept running normally. Now the triggers reconnect every 30 minutes, and missed emails are backfilled quietly (stored and scored, no flood of old messages).
+23. **"Continue on error" with nothing behind it is a silent drop.** New listings went out with `sendPhoto`, set to continue on failure. A listing without a cover photo fails there, so it was stored and scored but never announced: 8 matches came in without a cover photo through the Orchestrator in the first 26 days, and I found the gap only in a code review. The error output now leads to a text message.
+24. **Documentation drifts unless something checks it.** I changed the scoring weights in the BigQuery view and this README kept describing the old formula for more than two weeks. `sql/schema.sql` is now copied from the live dataset, and the rules that matter are unit tests that run the deployed code.
 
 ## What I'd do next
 

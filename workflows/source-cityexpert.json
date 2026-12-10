@@ -342,13 +342,8 @@
     "builderVariant": "mcp"
   },
   "nodeGroups": [],
-  "sourceWorkflowId": null,
   "tags": [
     "source",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Fix upisano (was overwritten by the filter expression), filter 600",
-    "description": "Updated nodes: FormatCityExpert"
-  }
+  ]
 }

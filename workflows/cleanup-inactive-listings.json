@@ -87,7 +87,7 @@
         96
       ],
       "parameters": {
-        "jsCode": "// Cleanup / Plan4zida (Stan Kupac ODLUKA 2026-11-26 09:55): which 4zida listings need the detail API.\n// Today's full 4zida search (RunFourZida, allPages) gives the active listings that still match the search. The other 4zida\n// listings in BigQuery are checked one by one at api.4zida.rs/v6/eds/<id> (CheckFourZida, 1 request per second);\n// a '404' from an earlier night is not checked again. If the search failed or returned fewer than 5 listings, every\n// 4zida listing is checked (at most 300).\nconst MAX_CHECK = 300;\nconst q = $('GetListings').first().json;\nconst fields = (q.schema?.fields || []).map(f => f.name);\nconst all = (q.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], c.v])));\nlet found = [];\ntry { found = $('RunFourZida').all().map(i => i.json); } catch (e) { found = []; }\nconst ids = [...new Set(found.filter(x => x && !x.error).map(x => x.id).filter(id => typeof id === 'string' && id.startsWith('4zida_')))];\nconst searchOk = ids.length >= 5;\nconst inSearch = new Set(searchOk ? ids : []);\nconst check = all\n  .filter(l => l.izvor === '4zida' && !inSearch.has(l.id) && l.razlog_pre !== '404')\n  .map(l => ({ id: l.id, key: String(l.id).slice('4zida_'.length) }))\n  .filter(c => /^[A-Za-z0-9]{1,40}$/.test(c.key))\n  .slice(0, MAX_CHECK)\n  .map(c => ({ id: c.id, url: `https://api.4zida.rs/v6/eds/${c.key}` }));\nreturn [{ json: { search_ok: searchOk, search_ids: [...inSearch], check } }];\n",
+        "jsCode": "// Cleanup / Plan4zida (Stan Kupac ODLUKA 2026-11-26 09:55): which 4zida listings need the detail API.\n// Today's full 4zida search (RunFourZida, allPages) gives the active listings that still match the search. The other 4zida\n// listings in BigQuery are checked one by one at api.4zida.rs/v6/eds/<id> (CheckFourZida, 1 request per second);\n// a '404' from an earlier night is not checked again. If the search failed or returned fewer than 5 listings, every\n// 4zida listing is checked (at most 300).\nconst MAX_CHECK = 300;\nconst q = $('GetListings').first().json;\n// An incomplete answer (the query still running after timeoutMs, or more rows than maxResults) must not be read as\n// \"there are no listings\": Decide would then write an empty listings_inactive, and every retired listing would be back\n// in /top until the next night. The run fails instead (Error alerts) and the table stays as it is.\nconst got = (q.rows || []).length;\nif (q.jobComplete === false || Number(q.totalRows ?? got) > got) {\n  throw new Error(`GetListings: nepotpun odgovor BigQuery-ja (${got} od ${q.totalRows ?? '?'}), provera je preskočena`);\n}\nconst fields = (q.schema?.fields || []).map(f => f.name);\nconst all = (q.rows || []).map(row => Object.fromEntries(row.f.map((c, i) => [fields[i], c.v])));\nlet found = [];\ntry { found = $('RunFourZida').all().map(i => i.json); } catch (e) { found = []; }\nconst ids = [...new Set(found.filter(x => x && !x.error).map(x => x.id).filter(id => typeof id === 'string' && id.startsWith('4zida_')))];\nconst searchOk = ids.length >= 5;\nconst inSearch = new Set(searchOk ? ids : []);\nconst check = all\n  .filter(l => l.izvor === '4zida' && !inSearch.has(l.id) && l.razlog_pre !== '404')\n  .map(l => ({ id: l.id, key: String(l.id).slice('4zida_'.length) }))\n  .filter(c => /^[A-Za-z0-9]{1,40}$/.test(c.key))\n  .slice(0, MAX_CHECK)\n  .map(c => ({ id: c.id, url: `https://api.4zida.rs/v6/eds/${c.key}` }));\nreturn [{ json: { search_ok: searchOk, search_ids: [...inSearch], check } }];\n",
         "language": "javaScript",
         "mode": "runOnceForAllItems"
       }
@@ -563,13 +563,8 @@
     "builderVariant": "mcp"
   },
   "nodeGroups": [],
-  "sourceWorkflowId": null,
   "tags": [
     "stan-hunter",
     "utility"
-  ],
-  "versionMetadata": {
-    "name": "Upis uključen (ShouldWrite = !dry_run)",
-    "description": "Trial run 7269: 59 inactive (51×404, 7 hidden, 1 CityExpert), 0 unknown. Write to listings_inactive enabled; the nightly run at 00:12 is the first real one."
-  }
+  ]
 }

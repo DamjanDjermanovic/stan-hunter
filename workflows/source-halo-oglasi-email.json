@@ -311,9 +311,9 @@
           "name": "Telegram - Stan Hunter"
         }
       },
-      "onError": "continueRegularOutput",
+      "onError": "continueErrorOutput",
       "webhookId": "6109cf1e-4f27-495a-93c4-d217becd8cf9",
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
       "waitBetweenTries": 3000
     },
@@ -849,6 +849,59 @@
         },
         "options": {}
       }
+    },
+    {
+      "id": "a3d4c7e1-6b25-4f08-9d3a-71e5c2b8f6a4",
+      "name": "SendHaloAsText",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5152,
+        96
+      ],
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        },
+        "chatId": "123456789",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'fav:' + $json.id : 'x:' }}"
+                    },
+                    "text": "⭐ Sačuvaj"
+                  },
+                  {
+                    "additionalFields": {
+                      "callback_data": "={{ /^[A-Za-z0-9_-]{1,60}$/.test(String($json.id ?? '')) ? 'del:' + $json.id : 'x:' }}"
+                    },
+                    "text": "🗑 Obriši"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyMarkup": "inlineKeyboard",
+        "text": "={{ (() => { const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $json; const ocena = (j.ocena ?? null) !== null ? `\\n⭐ <b>${j.ocena}</b>/100` : ''; const slike = (j.kvalitet ?? null) !== null ? `\\n📸 Slike: ${j.kvalitet}/5${j.kvalitet_opis ? ' – ' + esc(j.kvalitet_opis) : ''}` : ''; const mesto = [j.naselje, j.opstina].filter(Boolean).map(esc).join(', ') || '?'; return `🏠 <b>${j.cena ?? '?'} €</b> · ${j.m2 ?? '?'} m² · ${j.sobe ?? '?'} soba${ocena}\\n📍 ${mesto}${(j.lok ?? null) !== null ? ` (lokacija ${j.lok}/5)` : ''}\\n🛋 Namešten: ${j.namesten}${slike}\\n📝 ${esc(j.naslov)}\\n🌐 halo (mejl)\\n🔗 <a href=\"${esc(j.url)}\">Otvori oglas</a>`; })() }}"
+      },
+      "notes": "Fallback for SendHaloToTelegram: a Halo listing without a thumbnail, or with one Telegram cannot fetch, is still announced, as text. The photo node no longer retries (a node retry runs again for all of its items, which could send the other listings twice); only this fallback retries.",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "webhookId": "ebead014-10e6-4aad-9cf9-be906af2d69c",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Stan Hunter"
+        }
+      }
     }
   ],
   "connections": {
@@ -1161,6 +1214,18 @@
           }
         ]
       ]
+    },
+    "SendHaloToTelegram": {
+      "main": [
+        [],
+        [
+          {
+            "node": "SendHaloAsText",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1210,18 +1275,14 @@
         "e043a3a9-f17f-419f-8e66-7b2f2273c0a1",
         "858e6e46-ab72-4dd7-8e48-ae3dbc660f88",
         "4c4e2c2f-b67c-4954-a733-dae93baf42c0",
-        "a98617a9-d10b-4d51-b9a5-cf2dbc6eb33d"
+        "a98617a9-d10b-4d51-b9a5-cf2dbc6eb33d",
+        "a3d4c7e1-6b25-4f08-9d3a-71e5c2b8f6a4"
       ],
       "description": "Filter; same flat already on another site (Claude vision) = one-line note, else full message"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "source",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Quiet backfill entry (sub-workflow, no Telegram)",
-    "description": "FromBackfill (Execute Workflow Trigger) lets a one-off workflow feed old Halo mails with quiet: true. Quiet = BigQuery load + score only: no '5 of N' message, FilterHalo lets nothing through, halo_last_mail is not touched."
-  }
+  ]
 }

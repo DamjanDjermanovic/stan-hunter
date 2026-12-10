@@ -235,13 +235,8 @@
     "builderVariant": "mcp"
   },
   "nodeGroups": [],
-  "sourceWorkflowId": null,
   "tags": [
     "error-handling",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Red za alarme koji ne odu (nema interneta)",
-    "description": "Stan Kupac ODLUKA 2026-11-26 09:45: SendAlert error output → QueueAlert (static data, max 20); Every10Min → FlushQueue → SendQueued (one late message) → MarkSent. Tested with TMP copies (exec 7172, 7175, 7183, 7186, 7188)."
-  }
+  ]
 }

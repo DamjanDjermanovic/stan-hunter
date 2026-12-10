@@ -2074,13 +2074,8 @@
       "description": "Photo from my chat → getFile → largest size; a reply to a listing message carries that listing's id"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "intake",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Group: screenshot download",
-    "description": "Updated workflow"
-  }
+  ]
 }

@@ -1119,13 +1119,8 @@
       "description": "Passes filter → message with photo (or text only)"
     }
   ],
-  "sourceWorkflowId": null,
   "tags": [
     "source",
     "stan-hunter"
-  ],
-  "versionMetadata": {
-    "name": "Group update",
-    "description": "Updated workflow"
-  }
+  ]
 }
